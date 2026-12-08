@@ -21,7 +21,6 @@ import {
 } from "lucide-react";
 import type { Message, ServiceProbeStatus } from "@/types";
 import clsx from "clsx";
-import { ReasoningDisclosure } from "./ReasoningText";
 import AnswerMarkdown from "./AnswerMarkdown";
 import AnswerAdvisory from "./AnswerAdvisory";
 import { decodeChatSession, encodeChatSession } from "@/lib/chatSession";
@@ -67,8 +66,12 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function MessageBubble({ msg, accentColor, streaming, onAuditMessage }: { msg: Message; accentColor: string; streaming: boolean; onAuditMessage?: (id: string) => void }) {
+function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMessage }: {
+  msg: Message; accentColor: string; streaming: boolean; thinkingEnabled: boolean;
+  onAuditMessage?: (id: string) => void;
+}) {
   const isUser = msg.role === "user";
+  const waitingForAnswer = streaming && !msg.content.trim() && !msg.completionStatus;
   return (
     <div
       className={clsx(
@@ -98,11 +101,18 @@ function MessageBubble({ msg, accentColor, streaming, onAuditMessage }: { msg: M
             : "workspace-message-assistant rounded-tl-sm"
         )}
       >
-        {!isUser && msg.reasoning && (
-          <ReasoningDisclosure text={msg.reasoning} streaming={streaming} />
+        {waitingForAnswer && (
+          <div role="status" className="app-text-secondary flex min-h-6 items-center gap-2 text-sm">
+            <span>{thinkingEnabled ? "正在思考" : "正在生成"}</span>
+            <span aria-hidden="true" className="inline-flex gap-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-current opacity-60 motion-safe:animate-bounce" />
+              <span className="h-1.5 w-1.5 rounded-full bg-current opacity-60 motion-safe:animate-bounce [animation-delay:150ms]" />
+              <span className="h-1.5 w-1.5 rounded-full bg-current opacity-60 motion-safe:animate-bounce [animation-delay:300ms]" />
+            </span>
+          </div>
         )}
         {isUser ? <div className="whitespace-pre-wrap break-words">{msg.content}</div>
-          : <AnswerMarkdown content={msg.content} streaming={streaming} />}
+          : msg.content && <AnswerMarkdown content={msg.content} streaming={streaming} />}
         {!isUser && msg.completionNotice && (
           <p role="status" className="mt-2 text-amber-300" data-completion-status={msg.completionStatus}>
             {msg.completionNotice}
@@ -130,7 +140,7 @@ function MessageBubble({ msg, accentColor, streaming, onAuditMessage }: { msg: M
           </span>
           {msg.tokensUsed !== undefined && <span>{msg.tokensUsed} tokens（含思考，上游统计）</span>}
           {msg.latencyMs && <span title="从发送请求到首个思考或正文增量，不是完整回答耗时">首次输出 {msg.latencyMs}ms</span>}
-          {!isUser && <CopyButton text={msg.content} />}
+          {!isUser && msg.content.trim() && <CopyButton text={msg.content} />}
         </div>
       </div>
     </div>
@@ -251,26 +261,10 @@ export default function ChatPanel({
 
         {messages.map((msg, index) => (
           <MessageBubble key={msg.id} msg={msg} accentColor={accentColor}
-            onAuditMessage={onAuditMessage}
+            onAuditMessage={onAuditMessage} thinkingEnabled={thinkingEnabled}
             streaming={loading && msg.role === "assistant" && index === messages.length - 1} />
         ))}
 
-        {/* Typing indicator */}
-        {loading && (
-          <div className="flex gap-3 animate-fade-in">
-            <div
-              className="w-8 h-8 rounded-lg flex-shrink-0 flex items-center justify-center"
-              style={{ background: `${accentColor}30` }}
-            >
-              <Bot size={16} style={{ color: accentColor }} />
-            </div>
-            <div className="flex items-center gap-1.5 px-4 py-3 bg-white/5 rounded-2xl rounded-tl-sm border border-white/8">
-              <span className="w-1.5 h-1.5 bg-white/40 rounded-full animate-bounce [animation-delay:0ms]" />
-              <span className="w-1.5 h-1.5 bg-white/40 rounded-full animate-bounce [animation-delay:150ms]" />
-              <span className="w-1.5 h-1.5 bg-white/40 rounded-full animate-bounce [animation-delay:300ms]" />
-            </div>
-          </div>
-        )}
 
         </div>
       </div>

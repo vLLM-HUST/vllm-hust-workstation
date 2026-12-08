@@ -122,7 +122,6 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
   const [processSteps, setProcessSteps] = useState<ProcessStep[]>([]);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
-  const [thinkText, setThinkText] = useState("");
   const [modelHubOpen, setModelHubOpen] = useState(false);
   const [agentLabOpen, setAgentLabOpen] = useState(false);
   const [metricsOpen, setMetricsOpen] = useState(false);
@@ -337,7 +336,6 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
       ]);
       setSearchResults([]);
       setSearchQuery(text);
-      setThinkText("");
       setProcessSteps(
         createSteps({
           webSearch,
@@ -417,9 +415,6 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
 
               const delta = chatStream.push(json);
               if (delta.reasoning) {
-                setThinkText(chatStream.thinking);
-                setMessages((prev) => prev.map((message) => message.id === assistantId
-                  ? { ...message, reasoning: chatStream.thinking } : message));
                 if (firstToken) {
                   firstTokenTs = Date.now();
                   firstToken = false;
@@ -448,9 +443,6 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
                   );
                 }
                 fullContent = chatStream.content;
-                if (chatStream.thinking) {
-                  setThinkText(chatStream.thinking);
-                }
                 setMessages((prev) =>
                   prev.map((m) =>
                     m.id === assistantId ? { ...m, content: fullContent } : m
@@ -509,7 +501,7 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
-              ? { ...m, content: fullContent, reasoning: chatStream.thinking,
+              ? { ...m, content: fullContent,
                   completionStatus: completion.status, completionNotice: completion.message,
                   latencyMs: ttft, tokensUsed: chatStream.outputTokens }
               : m
@@ -559,7 +551,6 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
           processSteps={processSteps}
           searchQuery={searchQuery}
           searchResults={searchResults}
-          thinkText={thinkText}
         />
         <ChatPanel
           sessionNotice={sessionNotice}
