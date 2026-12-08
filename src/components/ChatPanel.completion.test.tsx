@@ -13,17 +13,40 @@ function render(message: Partial<Message>, loading = false, thinkingEnabled = tr
 }
 
 describe("final answer presentation",()=>{
-  it("offers independent manual auditing for historical complete answers, never truncated ones",()=>{
-    expect(render({content:"历史回答"})).toContain("核验此回答");
-    const pending=render({content:"完成正文",advisory:{status:"pending"}});
-    expect(pending).toContain('disabled=""'); expect(pending).toContain("重新核验");
-    expect(render({content:"部分正文",completionStatus:"truncated"})).not.toContain("核验此回答");
+  it("offers formula checks for complete answers and gives feedback only when requested", () => {
+    expect(render({ content: "历史回答" })).toContain("检查公式");
+    expect(render({ content: "部分正文", completionStatus: "truncated" })).not.toContain("检查公式");
+
+    const pending = { content: "完成正文", advisory: { status: "pending" as const } };
+    expect(render(pending)).not.toContain("正在检查公式");
+    const requested = render({ ...pending, advisoryRequested: true });
+    expect(requested).toContain('disabled=""');
+    expect(requested).toContain("正在检查公式");
   });
-  it("separates advisory errors from original answer completion and copies",()=>{
-    const html=render({content:"原始正文",completionStatus:"completed",advisory:{status:"unavailable",message:"旁路失败，不代表答案正确"}});
-    expect(html).toContain("原始正文");expect(html).toContain("旁路失败");
-    expect(html).not.toContain('data-completion-status="failed"');
-    expect(render({content:"旧回答"})).toContain("尚无旁路核验记录");
+
+  it("keeps automatic formula-check failures out of the conversation", () => {
+    const message = { content: "原始正文", completionStatus: "completed" as const,
+      advisory: { status: "unavailable" as const, message: "内部错误详情" } };
+    const html = render(message);
+    expect(html).toContain("原始正文");
+    expect(html).not.toContain("内部错误详情");
+    expect(html).not.toContain("暂时无法检查公式");
+    expect(render({ ...message, advisoryRequested: true })).toContain("暂时无法检查公式");
+    expect(render({ content: "旧回答" })).not.toContain("旁路核验");
+  });
+  it("leaves ordinary replies free of formula-check notices", () => {
+    const message: Partial<Message> = {
+      content: "普通回答",
+      advisory: { status: "ready", report: {
+        version: 1, mode: "advisory", status: "unchecked",
+        answer_sha256: "", question_sha256: "", checked_formulas: 0,
+        scope: "SAGE 内部范围", limitations: ["旁路限制"], findings: [], sources: [],
+      } },
+    };
+    const automatic = render(message);
+    expect(automatic).not.toContain("没有可检查");
+    expect(automatic).not.toContain("SAGE");
+    expect(render({ ...message, advisoryRequested: true })).toContain("没有可检查的公式");
   });
   it("labels stored latency as first output, never total answer time",()=>{
     const html=render({content:"旧回答",latencyMs:1833});

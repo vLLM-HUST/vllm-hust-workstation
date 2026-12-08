@@ -83,14 +83,14 @@ export default function Header({
                 ? "border-amber-400/25 bg-amber-400/10 text-amber-300"
                 : "border-red-400/25 bg-red-400/10 text-red-300"
           }`}
-          aria-label={online ? "推理服务在线" : checking ? "正在核验推理服务" : "推理服务离线"}
-          title={online ? "推理服务在线" : checking ? "正在核验推理服务" : "推理服务离线"}
+          aria-label={online ? "推理服务在线" : checking ? "正在连接推理服务" : "推理服务离线"}
+          title={online ? "推理服务在线" : checking ? "正在连接推理服务" : "推理服务离线"}
         >
           <span
             className="w-1.5 h-1.5 rounded-full"
             style={{ background: online ? "var(--success)" : checking ? "var(--warning)" : "var(--danger)" }}
           />
-          <span className="hidden sm:inline">{online ? "在线" : checking ? "核验中" : "离线"}</span>
+          <span className="hidden sm:inline">{online ? "在线" : checking ? "连接中" : "离线"}</span>
         </span>
         <button type="button" onClick={onOpenInference} className="app-control inline-flex h-9 w-9 items-center justify-center rounded-lg" aria-label="查看推理过程" title="推理过程" aria-controls="inference-panel"><Telescope size={16} /></button>
         <button

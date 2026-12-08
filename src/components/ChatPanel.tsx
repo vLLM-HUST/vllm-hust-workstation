@@ -118,13 +118,13 @@ function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMe
             {msg.completionNotice}
           </p>
         )}
-        {!isUser && !streaming && msg.content.trim() && <AnswerAdvisory advisory={msg.advisory} />}
+        {!isUser && !streaming && msg.content.trim() && <AnswerAdvisory advisory={msg.advisory} requested={msg.advisoryRequested} />}
         {!isUser && !streaming && msg.content.trim() && onAuditMessage
           && (!msg.completionStatus || msg.completionStatus === "completed") && <button
             className="mt-2 text-xs opacity-70 hover:opacity-100 disabled:opacity-40"
-            disabled={msg.advisory?.status === "pending"}
+            disabled={msg.advisoryRequested && msg.advisory?.status === "pending"}
             onClick={() => onAuditMessage(msg.id)}
-          >{msg.advisory ? "重新核验" : "核验此回答"}</button>}
+          >{msg.advisoryRequested && msg.advisory?.status !== "pending" ? "重新检查公式" : "检查公式"}</button>}
 
         <div
           className={clsx(
@@ -214,17 +214,15 @@ export default function ChatPanel({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="app-text-muted text-[11px] font-semibold uppercase tracking-[0.18em]">Private inference</span>
-                    <span className={online ? "text-emerald-300" : checking ? "text-amber-300" : "text-red-300"}>● {online ? "服务在线" : checking ? "正在核验" : "服务离线"}</span>
+                    <span className={online ? "text-emerald-300" : checking ? "text-amber-300" : "text-red-300"}>● {online ? "服务在线" : checking ? "正在连接" : "服务离线"}</span>
                   </div>
                   <h1 className="app-text mt-2 text-xl font-semibold tracking-tight sm:text-2xl">
-                    {online ? "推理工作区已就绪" : checking ? "正在核验推理服务" : "推理服务暂时离线"}
+                    {online ? "推理工作区已就绪" : checking ? "正在连接推理服务" : "推理服务暂时离线"}
                   </h1>
                   <p className="app-text-muted mt-2 text-sm leading-6">
-                    {online
-                      ? "推理服务在线；各后端运行来源的核验范围与限制可在运行状态中查看。"
-                      : checking
-                        ? "正在读取模型、服务健康与运行来源；核验完成前不作在线或离线判断。"
-                        : "页面仍保留模型、硬件与运行来源证据；可在运行状态中查看探测结果。"}
+                    {online ? "发送一条消息开始对话。"
+                      : checking ? "模型就绪后就可以发送消息。"
+                      : "请稍后重试，也可以查看运行状态。"}
                   </p>
                 </div>
               </div>
