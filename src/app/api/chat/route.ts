@@ -15,6 +15,8 @@ import { buildResponsesRequest } from "@/lib/chatRequest";
 import {
   extractResponsesStreamDelta,
   extractResponsesText,
+  hasResponsesReasoning,
+  ImplicitThinkingFilter,
   responseModel,
   responsesTerminal,
   chatUsage,
@@ -75,6 +77,11 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     return Response.json({ error: (error as Error).message }, { status: 400 });
   }
+  const implicitThinkingModels = (process.env.WORKSTATION_IMPLICIT_THINKING_MODELS ?? "")
+    .split(",").map(id => id.trim());
+  const thinkingFilter = new ImplicitThinkingFilter(
+    upstreamBody.chat_template_kwargs.enable_thinking && implicitThinkingModels.includes(upstreamBody.model)
+  );
   const upstreamAbort = new AbortController();
 
   const requestStart = performance.now();
@@ -127,6 +134,8 @@ export async function POST(req: NextRequest) {
     if (!stream && contentType.includes("application/json")) {
       const payload = await response.json();
       const generatedFields = extractResponsesText(payload);
+      if (hasResponsesReasoning(payload)) thinkingFilter.acceptStructuredReasoning();
+      generatedFields.content = thinkingFilter.push(generatedFields.content);
       const terminal = responsesTerminal(payload)!;
       const completion = classifyCompletion(generatedFields.content, terminal.finishReason, true);
       const generated = [generatedFields.reasoning, generatedFields.content]
@@ -183,6 +192,7 @@ export async function POST(req: NextRequest) {
     let finalized = false;
     let terminal: ResponsesTerminal | null = null;
     let cancelled = false;
+    let lastThinkingHeartbeat = 0;
 
     const finalize = (status: "completed" | "failed") => {
       if (finalized) {
@@ -221,9 +231,20 @@ export async function POST(req: NextRequest) {
               terminal = end;
               continue;
             }
+            if (hasResponsesReasoning(event.payload)) thinkingFilter.acceptStructuredReasoning();
             const delta = extractResponsesStreamDelta(event.payload);
             if (!delta.content && !delta.reasoning) continue;
             if (terminal) throw new Error("text after upstream terminal event");
+            if (delta.reasoning) thinkingFilter.acceptStructuredReasoning();
+            delta.content = thinkingFilter.push(delta.content);
+            if (!delta.content && !delta.reasoning) {
+              const now = Date.now();
+              if (now - lastThinkingHeartbeat >= 1000) {
+                controller.enqueue(encoder.encode(": thinking\n\n"));
+                lastThinkingHeartbeat = now;
+              }
+              continue;
+            }
             generatedText += delta.content;
             generatedReasoning += delta.reasoning;
             send({ id: "ws-responses-proxy", object: "chat.completion.chunk", model: routedModel,

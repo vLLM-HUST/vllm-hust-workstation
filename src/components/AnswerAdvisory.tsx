@@ -1,16 +1,24 @@
-import type { AnswerAdvisory as Advisory } from "@/lib/answerAdvisory";
+import { ADVISORY_UNAVAILABLE, type AnswerAdvisory as Advisory } from "@/lib/answerAdvisory";
 
-export default function AnswerAdvisory({ advisory }: { advisory?: Advisory }) {
-  if (!advisory) return <p className="mt-2 text-xs opacity-70">此回答尚无旁路核验记录</p>;
-  if (advisory.status === "pending") return <p role="status" className="mt-2 text-xs opacity-80">SAGE 旁路核验中 · 原始答案已返回</p>;
-  if (advisory.status === "unavailable") return <p role="status" className="mt-2 text-xs">{advisory.message}</p>;
+export default function AnswerAdvisory({ advisory, requested }: { advisory?: Advisory; requested?: boolean }) {
+  if (!advisory) return null;
+  if (advisory.status === "pending") {
+    return requested ? <p role="status" className="mt-2 text-xs">正在检查公式…</p> : null;
+  }
+  if (advisory.status === "unavailable") {
+    return requested ? <p role="status" className="mt-2 text-xs">{ADVISORY_UNAVAILABLE}</p> : null;
+  }
   const { report } = advisory;
-  const title = report.status === "issues" ? `SAGE 旁路提示 · ${report.findings.length} 项待核对`
-    : report.status === "unchecked" ? "SAGE 旁路 · 无匹配的可核验公式"
-      : "SAGE 旁路 · 未发现变量依赖缺项（不代表答案正确）";
+  if (report.status !== "issues") {
+    if (!requested) return null;
+    return <p role="status" className="mt-2 text-xs">{report.status === "unchecked"
+      ? "这条回答没有可检查的公式。"
+      : "没发现公式缺少变量或适用条件。"}</p>;
+  }
+  const title = `公式检查发现 ${report.findings.length} 处需要确认`;
   return <details className="mt-3 rounded-lg border border-current/20 p-2 text-xs" data-advisory-status={report.status}>
     <summary className="cursor-pointer">{title}</summary>
-    <p className="mt-2">{report.scope}</p>
+    <p className="mt-2">这项检查只看公式是否缺少变量或适用条件。</p>
     {report.findings.map((finding, index) => <section className="mt-3" key={index}>
       <p className="font-medium">{finding.title}</p>
       <p>{finding.details}</p>
@@ -22,6 +30,5 @@ export default function AnswerAdvisory({ advisory }: { advisory?: Advisory }) {
       <p className="mt-1">{source.excerpt}</p>
       <p className="mt-1">适用条件：{source.assumptions}</p>
     </section>)}
-    {report.limitations.map((text, index) => <p className="mt-2 opacity-80" key={index}>{text}</p>)}
   </details>;
 }

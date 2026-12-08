@@ -10,7 +10,7 @@ it("renders user stop independently from generation failure or success", () => {
     state: "cancelled", label: "已停止生成", icon: "⏹️",
   });
   const html = renderToStaticMarkup(<InferenceSidebar open onToggle={() => {}}
-    processSteps={steps} searchQuery="" searchResults={[]} thinkText="" />);
+    processSteps={steps} searchQuery="" searchResults={[]} />);
   expect(html).toContain("已停止生成");
   expect(html).not.toContain("生成失败");
   expect(html).not.toContain("生成完成");

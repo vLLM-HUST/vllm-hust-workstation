@@ -49,6 +49,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("Responses API chat adapter", () => {
@@ -75,6 +76,57 @@ describe("Responses API chat adapter", () => {
       expect(text).toContain('[DONE]');
       expect(metrics.finishChatRequest).toHaveBeenCalledWith(expect.objectContaining({status:"completed"}));
     } finally { vi.unstubAllEnvs(); }
+  });
+
+  it.each([
+    [["内部分析", "</th", "ink>", "最终答", "案"], "最终答案", "stop", "completed"],
+    [["内部分析", "</thin"], "", "length", "truncated"],
+  ])("filters implicit reasoning from SSE content %#", async (chunks, expected, finish, status) => {
+    vi.stubEnv("WORKSTATION_IMPLICIT_THINKING_MODELS", "Test/Other, Qwen/Qwen3.8-27B");
+    const end = finish === "stop"
+      ? { type: "response.completed", response: { status: "completed" } }
+      : { type: "response.incomplete", response: {
+        status: "incomplete", incomplete_details: { reason: "max_output_tokens" },
+      } };
+    const events = [
+      ...chunks.map(delta => ({ type: "response.output_text.delta", delta })), end,
+    ];
+    const upstream = events.map(event => `data: ${JSON.stringify(event)}\n\n`).join("");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(upstream)));
+
+    const text = await (await POST(request())).text();
+    expect(text).not.toContain("内部分析");
+    expect(text).not.toContain("</thin");
+    const payloads = text.split("\n").filter(line => line.startsWith("data: {"))
+      .map(line => JSON.parse(line.slice(6)));
+    const publicChunks = payloads.map(payload => payload.choices[0].delta.content)
+      .filter(Boolean);
+    expect(publicChunks.join("")).toBe(expected);
+    if (expected) expect(publicChunks).toEqual(["最终答", "案"]);
+    expect(payloads.at(-1)?.completion.status).toBe(status);
+    expect(text).toContain('[DONE]');
+  });
+
+  it.each([
+    [true, "内部分析</think>答案", "答案"],
+    [false, "无需思考标记的答案", "无需思考标记的答案"],
+  ])("filters the configured format in non-streaming mode, thinking=%s", async (enabled, raw, expected) => {
+    vi.stubEnv("WORKSTATION_IMPLICIT_THINKING_MODELS", "Qwen/Qwen3.8-27B");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      Response.json({ status: "completed", output_text: raw })
+    ));
+    const response = await POST(request(false, { enable_thinking: enabled }));
+    expect(response.status).toBe(200);
+    expect((await response.json()).choices[0].message).toMatchObject({ content: expected, reasoning: "" });
+  });
+
+  it("keeps native structured reasoning separate for a configured model", async () => {
+    vi.stubEnv("WORKSTATION_IMPLICIT_THINKING_MODELS", "Qwen/Qwen3.8-27B");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(RESPONSES_SSE)));
+    const text = await (await POST(request())).text();
+    expect(text).toContain('"reasoning":"先分析。"');
+    expect(text).toContain('"content":"答案。"');
+    expect(text).not.toContain('"content":"先分析。"');
   });
 
   it("passes the real default budget and thinking flag to fetch", async () => {
