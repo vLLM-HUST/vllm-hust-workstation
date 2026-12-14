@@ -25,12 +25,16 @@ export function decodeChatSession(text: string): { messages: Message[]; streamin
       if (item[key] !== undefined && typeof item[key] !== "string") throw new Error("会话文字字段无效");
       if (item[key] !== undefined) message[key] = item[key];
     }
-    for (const key of ["tokensUsed", "latencyMs"] as const) {
+    for (const key of ["tokensUsed", "latencyMs", "inputTokens", "durationMs"] as const) {
       if (item[key] !== undefined && (typeof item[key] !== "number" || !Number.isFinite(item[key]) || item[key]! < 0)) {
         throw new Error("会话统计字段无效");
       }
       if (item[key] !== undefined) message[key] = item[key];
     }
+    for(const key of ["modelId","actualModel"] as const) {
+      if(typeof item[key] === "string" && item[key].length<=512) message[key]=item[key];
+    }
+    if(typeof item.thinking==="boolean") message.thinking=item.thinking;
     if (item.completionStatus !== undefined) {
       if (!statuses.has(item.completionStatus)) throw new Error("会话完成状态无效");
       message.completionStatus = item.completionStatus;

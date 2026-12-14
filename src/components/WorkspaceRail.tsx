@@ -5,6 +5,7 @@ import { Activity, Bot, Boxes, ChevronRight, FlaskConical, MessageSquareText, Pu
 import type { MetricsSnapshot, ServiceProbeStatus } from "@/types";
 
 interface RailProps {
+  children?: React.ReactNode;
   path: string;
   model: string;
   models: string[];
@@ -17,7 +18,7 @@ interface RailProps {
   onMetrics: () => void;
 }
 
-export default function WorkspaceRail({path, model, status, metrics, onHub, onLab, onMetrics}: RailProps) {
+export default function WorkspaceRail({path, model, status, metrics, children, onHub, onLab, onMetrics}: RailProps) {
   const online = status === "online" && !!model;
   return (
     <aside className="ws-rail">
@@ -31,6 +32,7 @@ export default function WorkspaceRail({path, model, status, metrics, onHub, onLa
         <Link href="/mods" scroll={false} aria-current={path === "/mods" ? "page" : undefined}><Puzzle/>Mod 中心</Link>
         <Link href="/switch" scroll={false} aria-current={path === "/switch" ? "page" : undefined} title="GenNova 推理开关"><Zap/>推理开关<small>GenNova</small></Link>
       </nav>
+      {children}
       <div className="ws-rail-end">
         {online && metrics?.gatewayAvailable && (
           <button type="button" onClick={onMetrics} className="ws-stats">

@@ -38,3 +38,33 @@
   .desk-limit {font-size:11px}
   .desk-budget summary span {display:none}
 }
+
+.ws-rail {gap:14px;padding-top:18px}
+.ws-rail nav,.ws-rail-end {flex:none}
+.desk-recent {display:flex;flex-direction:column;flex:1;min-height:104px;border-top:1px solid var(--border);padding-top:12px;color:var(--text-secondary);overflow:hidden}
+.desk-recent .desk-row {justify-content:space-between}
+.desk-recent .desk-row button:first-child {background:color-mix(in srgb,var(--ws-mint) 10%,transparent);color:var(--ws-mint);flex:1}
+.desk-recent>.desk-btn {font-size:12px;color:var(--text-muted);margin:6px 0 2px}
+.desk-recent>div:last-child {overflow-y:auto;min-height:0}
+.desk-recent>div:last-child button {display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;padding:7px 10px;width:100%;text-align:left;font-size:13px;border-radius:8px}
+.desk-recent [aria-current=true],.desk-recent button:hover {background:var(--control);color:var(--text)}
+.desk-veil {position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:#020617a6;backdrop-filter:blur(6px);padding:14px}
+.desk-dialog {width:min(560px,94vw);padding:22px;border-radius:18px;border:1px solid var(--border);background:var(--surface);color:var(--text);max-height:85dvh;overflow:auto;font-size:14px}
+.desk-dialog h2 {margin-right:auto;font-weight:600;font-size:18px}
+.desk-dialog input,.desk-edit textarea {border:1px solid var(--border);border-radius:10px;background:var(--control);color:var(--text);padding:10px;width:100%;min-width:0;margin:8px 0}
+.desk-item {border-top:1px solid var(--border);padding-block:10px}
+.desk-entry {flex:1;text-align:left;overflow:hidden}
+.desk-entry b {display:block;font-size:14px;font-weight:500;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.desk-entry small {color:var(--text-muted)}
+.desk-actions {flex-wrap:wrap;gap:3px;margin-top:5px;color:var(--text-muted)}
+.desk-actions .workspace-copy {opacity:1;margin:0}
+.desk-actions button,.desk-swap {display:inline-flex;align-items:center;gap:4px;border-radius:6px;color:inherit;padding:5px;font-size:12px}
+.desk-swap {position:relative}
+.desk-swap select {position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.desk-swap:focus-within {outline:2px solid var(--ws-mint)}
+.desk-swap:hover {color:var(--ws-mint)}
+.desk-actions:empty {display:none}
+.desk-edit {width:min(410px,55vw)}
+.desk-edit textarea {min-height:110px}
+.desk-mobile {display:none}
+@media(max-width:950px){.desk-mobile{display:flex}}

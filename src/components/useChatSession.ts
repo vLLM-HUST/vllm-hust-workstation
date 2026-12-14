@@ -1,36 +1,86 @@
 "use client";
-
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Message } from "@/types";
 import { CHAT_SESSION_KEY, decodeChatSession, encodeChatSession } from "@/lib/chatSession";
+import { makeConversation, readConversations, saveConversation, type Conversation } from "@/lib/conversations";
 
-/** Per-tab, local-only recovery. Never fetch or automatically resume restored messages. */
-export function useChatSession(streaming: boolean) {
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [ready, setReady] = useState(false);
-  const [notice, setNotice] = useState("");
-  const latest = useRef({ messages, streaming });
-  latest.current = { messages, streaming };
-  useEffect(() => {
+const META="ws.current.chat";
+const storageWarning="本机保存失败，请在离开前导出对话。";
+export function useChatSession(streaming:boolean) {
+  const [active,setActive]=useState<Conversation>({id:"",messages:[],model:"",title:"",updated:0,draft:""});
+  const [archive,setArchive]=useState<Conversation[]>([]);
+  const [notice,setNotice]=useState("");
+  const [ready,setReady]=useState(false);
+  useEffect(()=>{
+    let live=true;
+    let initial=makeConversation();
+    let restored=false;
     try {
-      const saved = sessionStorage.getItem(CHAT_SESSION_KEY);
-      if (saved) setMessages(decodeChatSession(saved).messages);
-      setReady(true);
-    } catch {
-      setNotice("本机会话无法恢复；未删除原记录。可先导出当前对话，避免刷新丢失。");
-    }
-  }, []);
-  useEffect(() => {
-    if (!ready) return;
-    const save = () => {
+      const saved=sessionStorage.getItem(CHAT_SESSION_KEY);
+      const meta=JSON.parse(sessionStorage.getItem(META)||"null");
+      if(saved) {
+        initial.messages=decodeChatSession(saved).messages;
+        restored=true;
+      }
+      if(meta?.id) initial={...initial,...meta,messages:initial.messages};
+      initial.model ||= initial.messages.findLast(m=>m.modelId)?.modelId ?? "";
+    } catch {setNotice("本机会话无法恢复，请检查存储空间。");}
+    setActive(initial);
+    if (typeof indexedDB==="undefined") { setReady(true); return; }
+    void readConversations().then(rows=>{
+      if(!live) return;
+      const found=rows.find(r=>r.id===initial.id);
+      if(found && (!restored || found.updated>initial.updated)) setActive(found);
+      setArchive(rows.filter(r=>r.id!==initial.id));
+    }).catch(()=>live && setNotice(storageWarning)).finally(()=>live && setReady(true));
+    return ()=>{live=false;};
+  },[]);
+  const persist=useCallback((c:Conversation,busy=false,remove=false)=>{
+    if(typeof indexedDB!=="undefined") void saveConversation(c,busy,remove).catch(()=>setNotice(storageWarning));
+  },[]);
+  useEffect(()=>{
+    if(!ready) return;
+    const save=()=>{
+      const {messages,...meta}=active;
       try {
-        sessionStorage.setItem(CHAT_SESSION_KEY, encodeChatSession(latest.current.messages, latest.current.streaming));
-        setNotice("");
-      } catch { setNotice("本机会话保存失败（可能是存储已满）；请导出后再刷新。"); }
+        sessionStorage.setItem(CHAT_SESSION_KEY,encodeChatSession(messages,streaming));
+        sessionStorage.setItem(META,JSON.stringify(meta));
+      } catch { setNotice(storageWarning); }
+      if(messages.length || active.draft.trim()) persist(active,streaming);
     };
-    const timer = setTimeout(save, 250);
-    window.addEventListener("pagehide", save);
-    return () => { clearTimeout(timer); window.removeEventListener("pagehide", save); };
-  }, [messages, streaming, ready]);
-  return { messages, setMessages, notice };
+    const timer=setTimeout(save,250);
+    window.addEventListener("pagehide",save);
+    return ()=>{clearTimeout(timer);window.removeEventListener("pagehide",save);};
+  },[ready,active,streaming,persist]);
+  const setMessages=useCallback((next:React.SetStateAction<Message[]>)=>{
+    setActive(c=>{
+      const messages=typeof next==="function"?next(c.messages):next;
+      return {...c,messages,updated:Date.now()};
+    });
+  },[]);
+  function open(next:Conversation,discard=false) {
+    if(streaming || !ready || next.id===active.id) return;
+    const keep=!discard && (active.messages.length>0 || !!active.draft.trim());
+    if(keep) persist(active);
+    setArchive(old=>[...(keep?[active]:[]),...old.filter(c=>c.id!==next.id && c.id!==active.id)]);
+    setActive(next);
+  }
+  function rename(c:Conversation,title:string) {
+    const item={...c,title:title.trim().slice(0,80)};
+    if(c.id===active.id) setActive(item);
+    else setArchive(old=>old.map(row=>row.id===c.id?item:row));
+    persist(item);
+  }
+  function remove(c:Conversation) {
+    if(streaming) return;
+    if(c.id===active.id) open(makeConversation(),true);
+    else setArchive(old=>old.filter(row=>row.id!==c.id));
+    persist(c,false,true);
+  }
+  const list=(active.messages.length || active.draft.trim())?[active,...archive]:archive;
+  return {
+    active,list,ready,open,remove,rename,notice,messages:active.messages,setMessages,
+    setDraft:(draft:string)=>setActive(c=>({...c,draft,updated:Date.now()})),
+    setModel:useCallback((model:string)=>setActive(c=>({...c,model})),[]),
+  };
 }

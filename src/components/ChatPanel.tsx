@@ -1,5 +1,6 @@
 "use client";
-import { Budget } from "./ChatModels";
+import { Pencil, Repeat2, RotateCw, FileDown } from "lucide-react";
+import { Budget, type PickerProps } from "./ChatModels";
 import type { ChatProfile } from "@/lib/chatProfile";
 import HardwareDetails from "./HardwareDetails";
 import { Signal } from "./WorkspaceArt";
@@ -30,6 +31,10 @@ import { decodeChatSession, encodeChatSession } from "@/lib/chatSession";
 import { useChatFollow } from "./useChatFollow";
 
 interface ChatPanelProps {
+  draft?: string;
+  onDraft?: (s:string)=>void;
+  picker?: PickerProps;
+  onRevise?: (id:string,text?:string,model?:string)=>void;
   profile?: ChatProfile;
   sessionNotice?: string;
   onImportMessages?: (messages: Message[]) => void;
@@ -70,10 +75,15 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMessage }: {
+function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMessage, controls, busy }: {
+  controls:Pick<ChatPanelProps,"picker"|"onRevise">;
+  busy:boolean;
   msg: Message; accentColor: string; streaming: boolean; thinkingEnabled: boolean;
   onAuditMessage?: (id: string) => void;
 }) {
+  const [editing,setEditing]=useState(false);
+  const [revision,setRevision]=useState(msg.content);
+  const {picker,onRevise}=controls;
   const isUser = msg.role === "user";
   const waitingForAnswer = streaming && !msg.content.trim() && !msg.completionStatus;
   return (
@@ -116,7 +126,15 @@ function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMe
             </span>
           </div>
         )}
-        {isUser ? <div className="whitespace-pre-wrap break-words">{msg.content}</div>
+        {isUser && editing ? <form className="desk-edit" onSubmit={e=>{
+            e.preventDefault();if(revision.trim()&&!busy) {onRevise?.(msg.id,revision.trim());setEditing(false);}
+          }}>
+            <textarea aria-label="编辑问题" value={revision} onChange={e=>setRevision(e.target.value)}/>
+            <div className="desk-row">
+              <button className="desk-btn" type="button" onClick={()=>setEditing(false)}>取消</button>
+              <button className="desk-btn" disabled={busy||!revision.trim()||!picker?.current}>在新对话中发送</button>
+            </div>
+          </form> : isUser ? <div className="whitespace-pre-wrap break-words">{msg.content}</div>
           : msg.content && <AnswerMarkdown content={msg.content} streaming={streaming} />}
         {!isUser && msg.completionNotice && (
           <p role="status" className="mt-2 text-amber-300" data-completion-status={msg.completionStatus}>
@@ -146,7 +164,28 @@ function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMe
           </span>
           {msg.tokensUsed !== undefined && <span>{msg.tokensUsed} tokens（含思考，上游统计）</span>}
           {msg.latencyMs && <span title="从发送请求到首个思考或正文增量，不是完整回答耗时">首次输出 {msg.latencyMs}ms</span>}
-          {!isUser && msg.content.trim() && <CopyButton text={msg.content} />}
+
+        </div>
+        <div className="desk-actions">
+          {isUser && !editing && onRevise && <button disabled={busy} onClick={()=>setEditing(true)} aria-label="编辑问题" title="编辑问题"><Pencil size={14}/></button>}
+          {!isUser && !streaming && <>
+            {!!msg.content && <CopyButton text={msg.content}/>}
+            {onRevise && <button title="使用原模型重新生成，保留原对话" aria-label="重新生成"
+              disabled={busy || !picker?.current || (!!msg.modelId && !picker.ids.includes(msg.modelId))}
+              onClick={()=>onRevise(msg.id,undefined,msg.modelId ?? picker?.current)}><RotateCw size={14}/></button>}
+            {onRevise && picker && picker.ids.length>1 && <label className="desk-swap" title="用其他模型回答，保留原对话">
+              <Repeat2 size={15}/>换模型
+              <select value="" disabled={busy} aria-label="换模型回答" onChange={e=>onRevise(msg.id,undefined,e.target.value)}>
+                <option value="" disabled>换模型回答</option>
+                {picker.ids.filter(id=>id!==msg.modelId).map(id=><option value={id} key={id}>{modelDisplayName(id)}</option>)}
+              </select>
+            </label>}
+            {!!msg.content && <button title="导出 Markdown" aria-label="导出 Markdown" onClick={()=>{
+              const link=document.createElement("a");
+              link.href=URL.createObjectURL(new Blob([msg.content],{type:"text/markdown"}));
+              link.download="answer-"+msg.timestamp+".md"; link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+            }}><FileDown size={15}/></button>}
+          </>}
         </div>
       </div>
     </div>
@@ -171,6 +210,7 @@ const examples = [
 const exampleIcons = [BarChart3, Code2, FlaskConical];
 
 export default function ChatPanel({
+  picker, onRevise, draft, onDraft,
   profile = {},
   sessionNotice,
   onImportMessages,
@@ -195,7 +235,9 @@ export default function ChatPanel({
   const checking = serviceStatus === "checking";
   const empty = messages.length === 0;
   const [exampleIndex, setExampleIndex] = useState(0);
-  const [input, setInput] = useState("");
+  const [localInput, setLocalInput] = useState("");
+  const input = draft ?? localInput;
+  const setInput = onDraft ?? setLocalInput;
   const fillExample = (prompt: string) => {
     const field = textareaRef.current;
     if (!field) return;
@@ -219,7 +261,7 @@ export default function ChatPanel({
     setInput("");
     if (textareaRef.current) textareaRef.current.style.height = "auto";
     onSend(text);
-  }, [input, loading, onSend, model, online]);
+  }, [input, loading, onSend, model, online, setInput]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
@@ -247,7 +289,7 @@ export default function ChatPanel({
         className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6" onScroll={follow.onScroll}>
         <div ref={follow.content} className="mx-auto max-w-4xl space-y-5">
           {messages.map((msg, index) => (
-            <MessageBubble key={msg.id} msg={msg} accentColor={accentColor}
+            <MessageBubble key={msg.id} msg={msg} controls={{picker,onRevise}} busy={loading} accentColor={accentColor}
               onAuditMessage={onAuditMessage} thinkingEnabled={thinkingEnabled}
               streaming={loading && msg.role === "assistant" && index === messages.length - 1} />
           ))}
@@ -313,7 +355,7 @@ export default function ChatPanel({
             </>}
             {messages.length > 0 && (
               <button
-                onClick={onClear}
+                disabled={loading} onClick={onClear}
                 className="text-white/25 hover:text-white/60 transition-colors"
                 title="清空对话"
               >

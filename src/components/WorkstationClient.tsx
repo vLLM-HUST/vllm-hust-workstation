@@ -2,6 +2,9 @@
 import { usePathname } from "next/navigation";
 import HardwareDetails from "./HardwareDetails";
 
+import { History, SquarePen } from "lucide-react";
+import { ChatHistory, Recent } from "./ChatHistory";
+import { makeConversation, titleOf, type Conversation } from "@/lib/conversations";
 import { useChatSession } from "./useChatSession";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -114,7 +117,9 @@ export default function WorkstationClient({ config, children }: { config: AppCon
   const { brandName, brandLogo, accentColor, searchEnabled } = config;
 
   const [loading, setLoading] = useState(false);
-  const { messages, setMessages, notice: sessionNotice } = useChatSession(loading);
+  const session = useChatSession(loading);
+  const { messages, setMessages, notice: sessionNotice, setModel: rememberModel } = session;
+  const [historyOpen,setHistoryOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profiles>({});
   const [models, setModels] = useState<string[]>([]);
   const [model, setModel] = useState("");
@@ -326,10 +331,12 @@ export default function WorkstationClient({ config, children }: { config: AppCon
   const chooseModel = (id: string) => {
     if (!models.includes(id)) return;
     setModel(id);
+    session.setModel(id);
     try { sessionStorage.setItem("ws.chat.model",id); } catch { /* Storage unavailable */ }
   };
   const handleSend = useCallback(
-    async (text: string) => {
+    async (text: string, previous = messages, target = model) => {
+      const model = target;
       if (!model.trim() || !models.includes(model)) return;
       const userMsg: Message = {
         id: crypto.randomUUID(),
@@ -337,7 +344,8 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         content: text,
         timestamp: Date.now(),
       };
-      setMessages((prev) => [...prev, userMsg]);
+      rememberModel(model);
+      setMessages([...previous, userMsg]);
       setLoading(true);
 
       const assistantId = crypto.randomUUID();
@@ -371,7 +379,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
 
       try {
         // UI notices and private reasoning are never sent back as an answer.
-        const history = [...messages, userMsg].filter(m => m.content.trim()).map(({ role, content }) => ({
+        const history = [...previous, userMsg].filter(m => m.content.trim()).map(({ role, content }) => ({
           role,
           content,
         }));
@@ -536,14 +544,36 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         }
       }
     },
-    [messages, model, models, profiles, webSearch, thinkingEnabled, setMessages, auditMessage]
+    [messages, model, models, profiles, rememberModel, webSearch, thinkingEnabled, setMessages, auditMessage]
   );
 
   const handleStop = useCallback(() => {
     abortRef.current?.abort();
   }, []);
 
-  const handleClear = useCallback(() => setMessages([]), [setMessages]);
+  function openChat(c:Conversation) {
+    if(loading || !session.ready) return;
+    session.open(c);
+    if(c.model && models.includes(c.model)) chooseModel(c.model);
+    setHistoryOpen(false);
+    setProcessSteps([]); setSearchResults([]); setSearchQuery("");
+    if(!inChat) window.history.pushState(null,"","/");
+  }
+  const historyActions = {session, busy:loading || !session.ready, choose:openChat,
+    create:()=>openChat(makeConversation([], "", "", model))};
+  function revise(id:string, replacement?:string, target=model) {
+    if(loading || !session.ready || !models.includes(target))return;
+    const index=messages.findIndex(m=>m.id===id);
+    if(index<0)return;
+    const q=messages.slice(0,index+1).findLastIndex(m=>m.role==="user");
+    if(q<0)return;
+    const previous=messages.slice(0,q);
+    openChat(makeConversation(previous, (replacement?"编辑 · ":"重试 · ")+titleOf(session.active),"",target));
+    void handleSend(replacement ?? messages[q].content,previous,target);
+  }
+  const handleClear = () => {
+    if(!loading && window.confirm("从本机删除当前对话及其全部消息？")) session.remove(session.active);
+  };
   const displayedServiceStatus: ServiceProbeStatus = provenanceChecked && modelsChecked
     ? (model && models.includes(model) ? serviceStatus : "offline") : "checking";
   const displayedModel = displayedServiceStatus === "online" ? model : "";
@@ -572,7 +602,9 @@ export default function WorkstationClient({ config, children }: { config: AppCon
           canSwitch={liveModelSwitchSupported} onModelChange={chooseModel} metrics={metrics}
           onHub={() => setModelHubOpen(true)} onLab={() => setAgentLabOpen(true)}
           onMetrics={() => { setPanelOpen(false); setMetricsOpen(true); }}
-        />
+        >
+          <Recent {...historyActions} show={()=>setHistoryOpen(true)}/>
+        </WorkspaceRail>
         <InferenceSidebar
           open={panelOpen}
           onToggle={() => setPanelOpen((prev) => !prev)}
@@ -582,11 +614,16 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         />
         {/* Keep one composer and one set of service probes across all routes. */}
         <main hidden={!inChat} className="ws-chat-pane">
-          <ChatBar picker={picker} onHub={()=>setModelHubOpen(true)}/>
+          <ChatBar picker={picker} onHub={()=>setModelHubOpen(true)}>
+            <button className="desk-btn desk-mobile" aria-label="查看历史" onClick={()=>setHistoryOpen(true)}><History size={17}/></button>
+            <button className="desk-btn desk-mobile" aria-label="新对话" onClick={historyActions.create} disabled={historyActions.busy}><SquarePen size={17}/></button>
+          </ChatBar>
           <ChatPanel
-            profile={profiles[model]}
+            key={session.active.id}
+            profile={profiles[model]} picker={picker}
+            draft={session.active.draft} onDraft={session.setDraft} onRevise={revise}
             sessionNotice={sessionNotice}
-            onImportMessages={imported => setMessages(previous => [...previous, ...imported])}
+            onImportMessages={imported => openChat(makeConversation(imported, "导入 · "+(imported[0]?.content.slice(0,20)||"会话"), "",model))}
             onAuditMessage={handleAuditMessage}
             messages={messages}
             loading={loading}
@@ -676,6 +713,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
           </div>
         ) : null}
       </footer>
+      {historyOpen && <ChatHistory {...historyActions} close={()=>setHistoryOpen(false)}/>}
       <ModelHubModal
         picker={picker}
         open={modelHubOpen}
