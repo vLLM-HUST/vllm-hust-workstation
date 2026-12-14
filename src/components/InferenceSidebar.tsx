@@ -1,7 +1,6 @@
 "use client";
 
 import clsx from "clsx";
-import { ReasoningText } from "./ReasoningText";
 import { useDialogFocus } from "./useDialogFocus";
 import type { SearchResult } from "@/types";
 
@@ -19,13 +18,12 @@ interface InferenceSidebarProps {
   processSteps: ProcessStep[];
   searchQuery: string;
   searchResults: SearchResult[];
-  thinkText: string;
 }
 
 function statusClass(state: ProcessStep["state"]) {
   switch (state) {
     case "active":
-      return "border-sky-400/30 bg-sky-400/10 text-sky-200";
+      return "border-sky-400/30 bg-sky-400/10 text-sky-200 motion-safe:animate-pulse";
     case "done":
       return "border-emerald-400/25 bg-emerald-400/10 text-emerald-200";
     case "error":
@@ -43,9 +41,8 @@ export default function InferenceSidebar({
   processSteps,
   searchQuery,
   searchResults,
-  thinkText,
 }: InferenceSidebarProps) {
-  const hasContent = processSteps.length > 0 || searchResults.length > 0 || Boolean(thinkText.trim());
+  const hasContent = processSteps.length > 0 || searchResults.length > 0;
   const dialogRef = useDialogFocus<HTMLElement>(open, onToggle);
   if (!open) return null;
 
@@ -63,7 +60,7 @@ export default function InferenceSidebar({
             <div className="app-divider flex items-center justify-between border-b px-4 py-4">
               <div>
                 <p className="app-text text-sm font-semibold">推理过程</p>
-                <p className="app-text-muted mt-1 text-xs">处理流程 / 搜索来源 / 思考过程</p>
+                <p className="app-text-muted mt-1 text-xs">处理流程 / 搜索来源</p>
               </div>
               <button
                 type="button"
@@ -156,16 +153,7 @@ export default function InferenceSidebar({
                 </section>
               )}
 
-              {thinkText.trim() && (
-                <section className="space-y-3">
-                  <div className="text-xs font-semibold tracking-widest text-white/55 uppercase">
-                    💭 思考过程
-                  </div>
-                  <div className="rounded-xl border border-white/8 bg-white/5 px-3 py-3 text-sm text-white/75 leading-6">
-                    <ReasoningText text={thinkText} />
-                  </div>
-                </section>
-              )}
+
             </div>
           </div>
         )}

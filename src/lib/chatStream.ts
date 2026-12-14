@@ -1,5 +1,5 @@
 export const EMPTY_ASSISTANT_RESPONSE =
-  "模型没有返回最终答案；思考内容已单独保留，本次生成未成功完成。";
+  "模型没有返回最终答案，本次生成未成功完成。";
 
 export const STOPPED_ASSISTANT_RESPONSE = "已停止当前生成。";
 

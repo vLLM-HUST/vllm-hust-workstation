@@ -122,7 +122,6 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
   const [processSteps, setProcessSteps] = useState<ProcessStep[]>([]);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
-  const [thinkText, setThinkText] = useState("");
   const [modelHubOpen, setModelHubOpen] = useState(false);
   const [agentLabOpen, setAgentLabOpen] = useState(false);
   const [metricsOpen, setMetricsOpen] = useState(false);
@@ -287,9 +286,9 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
     });
   }, []);
 
-  const auditMessage = useCallback((id: string, question: string, snapshot: string) => {
+  const auditMessage = useCallback((id: string, question: string, snapshot: string, requested = false) => {
     setMessages(prev => prev.map(message => message.id === id && message.content === snapshot
-      ? { ...message, advisory: { status: "pending" } } : message));
+      ? { ...message, advisory: { status: "pending" }, advisoryRequested: requested } : message));
     // Independent from generation: no model call, rewriting or completion gate.
     void requestAnswerAdvisory(question, snapshot).then(advisory => {
       setMessages(prev => prev.map(message => message.id === id && message.content === snapshot
@@ -301,11 +300,16 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
     const index = messages.findIndex(message => message.id === id);
     const message = messages[index];
     if (!message || message.role !== "assistant" || !message.content.trim()
-      || message.advisory?.status === "pending" || (loading && index === messages.length - 1)
+      || (loading && index === messages.length - 1)
       || (message.completionStatus && message.completionStatus !== "completed")) return;
     const question = messages.slice(0, index).findLast(previous => previous.role === "user");
-    if (question) auditMessage(id, question.content, message.content);
-  }, [messages, loading, auditMessage]);
+    if (!question) return;
+    if (message.advisory?.status === "pending") {
+      setMessages(prev => prev.map(item => item.id === id ? { ...item, advisoryRequested: true } : item));
+      return;
+    }
+    auditMessage(id, question.content, message.content, true);
+  }, [messages, loading, auditMessage, setMessages]);
 
   const handleSend = useCallback(
     async (text: string) => {
@@ -337,7 +341,6 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
       ]);
       setSearchResults([]);
       setSearchQuery(text);
-      setThinkText("");
       setProcessSteps(
         createSteps({
           webSearch,
@@ -417,9 +420,6 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
 
               const delta = chatStream.push(json);
               if (delta.reasoning) {
-                setThinkText(chatStream.thinking);
-                setMessages((prev) => prev.map((message) => message.id === assistantId
-                  ? { ...message, reasoning: chatStream.thinking } : message));
                 if (firstToken) {
                   firstTokenTs = Date.now();
                   firstToken = false;
@@ -448,9 +448,6 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
                   );
                 }
                 fullContent = chatStream.content;
-                if (chatStream.thinking) {
-                  setThinkText(chatStream.thinking);
-                }
                 setMessages((prev) =>
                   prev.map((m) =>
                     m.id === assistantId ? { ...m, content: fullContent } : m
@@ -509,7 +506,7 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
-              ? { ...m, content: fullContent, reasoning: chatStream.thinking,
+              ? { ...m, content: fullContent,
                   completionStatus: completion.status, completionNotice: completion.message,
                   latencyMs: ttft, tokensUsed: chatStream.outputTokens }
               : m
@@ -559,7 +556,6 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
           processSteps={processSteps}
           searchQuery={searchQuery}
           searchResults={searchResults}
-          thinkText={thinkText}
         />
         <ChatPanel
           sessionNotice={sessionNotice}
@@ -647,9 +643,7 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
               </div>
             </details>
           </div>
-        ) : (
-          <span className="text-amber-300" role="status">运行来源未核验：{runtimeProvenance.reason || "正在读取凭据"}</span>
-        )}
+        ) : null}
       </footer>
       <ModelHubModal
         open={modelHubOpen}

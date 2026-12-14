@@ -15,7 +15,7 @@ export interface AdvisoryReport {
 export type AnswerAdvisory = { status: "pending" } | { status: "ready"; report: AdvisoryReport }
   | { status: "unavailable"; message: string };
 
-export const ADVISORY_UNAVAILABLE = "SAGE 旁路核验暂不可用；原始答案不受影响，未作正确性判断。";
+export const ADVISORY_UNAVAILABLE = "暂时无法检查公式，请稍后再试。";
 
 export function validateAdvisoryReport(value: unknown, answer: string): AdvisoryReport {
   const report = value as AdvisoryReport;
