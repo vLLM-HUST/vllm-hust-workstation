@@ -699,7 +699,6 @@ export default function WorkstationClient({ config, children }: { config: AppCon
           onModelChange={chooseModel}
           open={metricsOpen}
           onClose={() => setMetricsOpen(false)}
-          runtimeProvenance={runtimeProvenance}
         />
       </div>
       <footer className="ws-footer app-surface app-border relative flex shrink-0 flex-wrap items-center justify-center gap-x-5 gap-y-1 border-t px-3 py-2 text-[11px] sm:text-xs">

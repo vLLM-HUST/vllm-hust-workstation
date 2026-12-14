@@ -10,13 +10,11 @@ import {
   YAxis,
 } from "recharts";
 import { Zap, Clock, Activity, HardDrive, Database, Server, X, Users, ShieldCheck } from "lucide-react";
-import RuntimeStackCard from "@/components/RuntimeStackCard";
 import clsx from "clsx";
 import { useDialogFocus } from "@/components/useDialogFocus";
 import LocalServiceCard from "@/components/LocalServiceCard";
 import { timings } from "@/lib/comparison";
 import type { Message, MetricsSnapshot, ServiceProbeStatus } from "@/types";
-import type { RuntimeProvenance } from "@/lib/runtimeProvenance";
 
 interface MetricsDashboardProps {
   conversation?: Message[];
@@ -30,7 +28,6 @@ interface MetricsDashboardProps {
   onModelChange: (model: string) => void;
   open: boolean;
   onClose: () => void;
-  runtimeProvenance: RuntimeProvenance;
 }
 
 function StatCard({
@@ -183,7 +180,6 @@ export default function MetricsDashboard({
   onModelChange,
   open,
   onClose,
-  runtimeProvenance,
 }: MetricsDashboardProps) {
   const online = serviceStatus === "online";
   const checking = serviceStatus === "checking";
@@ -456,8 +452,6 @@ export default function MetricsDashboard({
             </div>
           </div>
         )}
-
-        <RuntimeStackCard provenance={runtimeProvenance} selectedModel={model} />
       </div>
     </aside>
     </>
