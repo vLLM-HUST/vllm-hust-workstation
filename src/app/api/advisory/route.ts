@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
     if (!input || Object.keys(input).sort().join(",") !== "answer,question" ||
       typeof input.question !== "string" || typeof input.answer !== "string" || !input.answer.trim()) throw new Error("Invalid input");
   } catch {
-    return Response.json({ status: "unchecked", message: "核验输入无效，未作正确性判断。" }, { status: 400, headers });
+    return Response.json({ status: "unchecked", message: "缺少有效的问题或回答，无法检查公式。" }, { status: 400, headers });
   }
   try {
     const endpoint = new URL(process.env.WORKSTATION_SAGE_ADVISORY_URL || "http://127.0.0.1:55109/audit");

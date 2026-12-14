@@ -49,7 +49,7 @@ export default function WorkspaceRail({path, model, models, status, canSwitch, o
               </select><ChevronDown size={15}/>
             </label>
           ) : <strong title={online ? modelDisplayName(model) : undefined}>
-            {online ? modelDisplayName(model) : status==="checking" ? "正在核验…" : "暂未连接"}
+            {online ? modelDisplayName(model) : status==="checking" ? "正在连接…" : "暂未连接"}
           </strong>}
           <button type="button" onClick={onHub}>查看模型库<ArrowUpRight size={14}/></button>
         </div>

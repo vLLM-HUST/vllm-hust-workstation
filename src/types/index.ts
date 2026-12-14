@@ -9,6 +9,7 @@ export interface Message {
   completionStatus?: import("@/lib/chatStream").ChatCompletion["status"];
   completionNotice?: string;
   advisory?: import("@/lib/answerAdvisory").AnswerAdvisory;
+  advisoryRequested?: boolean;
 }
 
 export interface SearchResult {

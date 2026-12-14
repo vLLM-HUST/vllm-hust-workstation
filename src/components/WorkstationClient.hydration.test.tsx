@@ -55,12 +55,12 @@ afterEach(async () => {
 
 it("SSR and pre-probe hydration show neither stale model nor an offline verdict", async () => {
   const html = renderToString(<WorkstationClient config={config} />);
-  expect(html).toContain("正在核验推理服务");
+  expect(html).toContain("正在连接推理服务");
   expect(html).not.toContain("GLM-4-32B");
   expect(html).not.toContain("推理服务暂时离线");
   host.innerHTML = html;
   await act(async () => { root = hydrateRoot(host, <WorkstationClient config={config} />); });
-  expect(host.textContent).toContain("正在核验推理服务");
+  expect(host.textContent).toContain("正在连接推理服务");
   expect(host.textContent).not.toContain("GLM-4-32B");
   expect(host.textContent).not.toContain("推理服务暂时离线");
   for (const value of ["fixture-GPU", "fixture-CPU", "fixture-RAM"]) expect(host.textContent).not.toContain(value);

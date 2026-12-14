@@ -36,7 +36,8 @@ it.each([["stop","completed",true], ["length","truncated",false], ["cancelled","
     await act(async () => { sending = captured.props!.onSend("fixture question"); });
     await act(async () => controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"reasoning":"实时思考片段"}}]}\n\n')));
     expect(captured.props!.loading).toBe(true);
-    expect(captured.props!.messages.at(-1)).toMatchObject({reasoning:"实时思考片段",content:""});
+    expect(captured.props!.messages.at(-1)).toMatchObject({content:""});
+    expect(captured.props!.messages.at(-1)).not.toHaveProperty("reasoning");
     expect(captured.props!.messages.at(-1)!.completionStatus).toBeUndefined();
     await act(async () => {
       controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"最终答案"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"'+finishReason+'"}]}\n\ndata: [DONE]\n\n'));
@@ -45,7 +46,8 @@ it.each([["stop","completed",true], ["length","truncated",false], ["cancelled","
     expect(host.querySelector('[aria-label="推理过程"]')).toBeNull();
     expect(host.querySelector('[aria-label="运行状态"]')?.hasAttribute('hidden')).toBe(true);
     expect(captured.props!.loading).toBe(false);
-    expect(captured.props!.messages.at(-1)).toMatchObject({reasoning:"实时思考片段",content:"最终答案",completionStatus});
+    expect(captured.props!.messages.at(-1)).toMatchObject({content:"最终答案",completionStatus});
+    expect(captured.props!.messages.at(-1)).not.toHaveProperty("reasoning");
     // An indefinitely pending advisory cannot delay original completion.
     expect(captured.props!.messages.at(-1)?.advisory).toEqual(shouldAudit ? {status:"pending"} : undefined);
     const calls = vi.mocked(fetch).mock.calls;

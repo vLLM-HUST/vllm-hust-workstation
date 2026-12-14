@@ -44,6 +44,7 @@ export default function Header({
 }: HeaderProps) {
   const online = serviceStatus === "online";
   const checking = serviceStatus === "checking";
+  const serviceLabel = online ? "推理服务在线" : checking ? "正在连接推理服务" : "推理服务离线";
   const tools = useRef<HTMLDetailsElement>(null);
   const closeTools = () => {
     if (!tools.current) return;
@@ -69,8 +70,8 @@ export default function Header({
       </Link>
       <div className="workspace-header-actions">
         <span className="ws-health" data-state={serviceStatus}
-          title={online ? "推理服务在线" : checking ? "正在核验推理服务" : "推理服务离线"}>
-          <i/><span>推理服务</span>{online ? "在线" : checking ? "核验中" : "离线"}
+          role="status" aria-label={serviceLabel} title={serviceLabel}>
+          <i/><span>推理服务</span>{online ? "在线" : checking ? "连接中" : "离线"}
         </span>
         <button type="button" onClick={onOpenInference} className="ws-tool" aria-label="查看推理过程" title="推理过程" aria-controls="inference-panel">
           <Workflow size={17}/><span>推理过程</span>

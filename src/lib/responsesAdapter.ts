@@ -16,6 +16,45 @@ function textFromParts(value: unknown, acceptedTypes: Set<string>): string {
     .join("");
 }
 
+const THINK_END = "</think>";
+
+/** Some engines prefill the opening tag and send thought as ordinary output text. */
+export class ImplicitThinkingFilter {
+  private pending = "";
+  private waitingForAnswer: boolean;
+
+  constructor(enabled: boolean) {
+    this.waitingForAnswer = enabled;
+  }
+
+  acceptStructuredReasoning(): void {
+    this.waitingForAnswer = false;
+    this.pending = "";
+  }
+
+  push(text: string): string {
+    if (!this.waitingForAnswer) return text;
+    const chunk = this.pending + text;
+    const end = chunk.indexOf(THINK_END);
+    if (end === -1) {
+      this.pending = chunk.slice(1 - THINK_END.length);
+      return "";
+    }
+    this.waitingForAnswer = false;
+    this.pending = "";
+    return chunk.slice(end + THINK_END.length);
+  }
+}
+
+export function hasResponsesReasoning(payload: unknown): boolean {
+  if (!isRecord(payload)) return false;
+  if (payload.type === "response.output_item.added") {
+    return isRecord(payload.item) && payload.item.type === "reasoning";
+  }
+  return Array.isArray(payload.output)
+    && payload.output.some(item => isRecord(item) && item.type === "reasoning");
+}
+
 /** Extract displayable text from a completed Responses API payload. */
 export function extractResponsesText(payload: unknown): ResponsesTextFields {
   if (!isRecord(payload)) return { content: "", reasoning: "" };

@@ -129,10 +129,8 @@
 .ws-select select { width: 100%; appearance: none; padding-right: 18px; background: transparent; text-overflow: ellipsis; }
 .ws-select option { background: var(--surface); }
 .ws-model-card button { font-size: 12px; color: var(--ws-mint); gap: 4px; }
+.ws-footer:empty { display: none; }
 .ws-footer { min-height: 37px; background: var(--app-bg-soft); color: var(--text-muted); font-size: 12px; }
-.ws-origin { color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
-.ws-origin:hover { color: var(--text-secondary); text-decoration: underline; }
-.ws-origin::before { content: ""; width: 5px; height: 5px; background: var(--warning); border-radius: 100%; }
 
 .ws-chat {
   min-width: 0;
