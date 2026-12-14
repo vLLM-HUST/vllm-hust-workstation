@@ -1,4 +1,5 @@
 "use client";
+import { usePathname } from "next/navigation";
 import HardwareDetails from "./HardwareDetails";
 
 import { useChatSession } from "./useChatSession";
@@ -6,6 +7,7 @@ import { useChatSession } from "./useChatSession";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { requestAnswerAdvisory } from "@/lib/answerAdvisory";
 import Header from "@/components/Header";
+import WorkspaceRail from "./WorkspaceRail";
 import ChatPanel from "@/components/ChatPanel";
 import MetricsDashboard from "@/components/MetricsDashboard";
 import InferenceSidebar, { type ProcessStep } from "@/components/InferenceSidebar";
@@ -104,7 +106,9 @@ export function createSteps(params: {
   return steps;
 }
 
-export default function WorkstationClient({ config }: { config: AppConfig }) {
+export default function WorkstationClient({ config, children }: { config: AppConfig; children?: React.ReactNode }) {
+  const path = usePathname() || "/";
+  const inChat = path === "/";
   const { brandName, brandLogo, accentColor, searchEnabled } = config;
 
   const [loading, setLoading] = useState(false);
@@ -535,8 +539,8 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
   const displayedModel = displayedServiceStatus === "online" ? model : "";
 
   return (
-    <div className="app-shell flex h-screen flex-col overflow-hidden">
-      <Header
+    <div className="app-shell ws-app flex h-screen flex-col overflow-hidden">
+      <Header path={path}
         brandName={brandName}
         brandLogo={brandLogo}
         accentColor={accentColor}
@@ -552,7 +556,12 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
         onToggleTheme={handleToggleTheme}
         serviceStatus={displayedServiceStatus}
       />
-      <main className="relative flex flex-1 min-w-0 overflow-hidden">
+      <div className="relative flex flex-1 min-h-0 min-w-0 overflow-hidden">
+        <WorkspaceRail path={path} model={displayedModel} models={models} status={displayedServiceStatus}
+          canSwitch={liveModelSwitchSupported} onModelChange={setModel} metrics={metrics}
+          onHub={() => setModelHubOpen(true)} onLab={() => setAgentLabOpen(true)}
+          onMetrics={() => { setPanelOpen(false); setMetricsOpen(true); }}
+        />
         <InferenceSidebar
           open={panelOpen}
           onToggle={() => setPanelOpen((prev) => !prev)}
@@ -561,27 +570,33 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
           searchResults={searchResults}
           thinkText={thinkText}
         />
-        <ChatPanel
-          sessionNotice={sessionNotice}
-          onImportMessages={imported => setMessages(previous => [...previous, ...imported])}
-          onAuditMessage={handleAuditMessage}
-          messages={messages}
-          loading={loading}
-          accentColor={accentColor}
-          webSearch={webSearch}
-          searchEnabled={searchEnabled}
-          thinkingEnabled={thinkingEnabled}
-          onSend={handleSend}
-          onStop={handleStop}
-          onClear={handleClear}
-          onToggleWebSearch={handleToggleWebSearch}
-          onToggleThinking={handleToggleThinking}
-          onOpenInference={() => { setMetricsOpen(false); setPanelOpen(true); }}
-          onOpenMetrics={() => { setPanelOpen(false); setMetricsOpen(true); }}
-          serviceStatus={displayedServiceStatus}
-          model={displayedModel}
-          hardware={hardware}
-        />
+        {/* Keep one composer and one set of service probes across all routes. */}
+        <main hidden={!inChat} className="ws-chat-pane">
+          <ChatPanel
+            sessionNotice={sessionNotice}
+            onImportMessages={imported => setMessages(previous => [...previous, ...imported])}
+            onAuditMessage={handleAuditMessage}
+            messages={messages}
+            loading={loading}
+            accentColor={accentColor}
+            webSearch={webSearch}
+            searchEnabled={searchEnabled}
+            thinkingEnabled={thinkingEnabled}
+            onSend={handleSend}
+            onStop={handleStop}
+            onClear={handleClear}
+            onToggleWebSearch={handleToggleWebSearch}
+            onToggleThinking={handleToggleThinking}
+            onOpenInference={() => { setMetricsOpen(false); setPanelOpen(true); }}
+            onOpenMetrics={() => { setPanelOpen(false); setMetricsOpen(true); }}
+            serviceStatus={displayedServiceStatus}
+            model={displayedModel}
+            hardware={hardware}
+          />
+        </main>
+        <div hidden={inChat} className="ws-module" key={path}>
+          {children}
+        </div>
         <MetricsDashboard
           snapshot={metrics}
           history={metricsHistory}
@@ -595,9 +610,9 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
           onClose={() => setMetricsOpen(false)}
           runtimeProvenance={runtimeProvenance}
         />
-      </main>
-      <footer className="app-surface app-border relative flex shrink-0 flex-wrap items-center justify-center gap-x-5 gap-y-1 border-t px-3 py-2 text-[11px] sm:text-xs">
-        {(hardware.npu || hardware.cpu || hardware.memory) && (
+      </div>
+      <footer className="ws-footer app-surface app-border relative flex shrink-0 flex-wrap items-center justify-center gap-x-5 gap-y-1 border-t px-3 py-2 text-[11px] sm:text-xs">
+        {(!inChat || messages.length > 0) && (hardware.npu || hardware.cpu || hardware.memory) && (
           <HardwareDetails>
           <div className="app-text-muted flex flex-wrap items-center gap-3 font-mono">
             {hardware.npu && <span>{hardware.npu}</span>}
@@ -648,7 +663,8 @@ export default function WorkstationClient({ config }: { config: AppConfig }) {
             </details>
           </div>
         ) : (
-          <span className="text-amber-300" role="status">运行来源未核验：{runtimeProvenance.reason || "正在读取凭据"}</span>
+          <button className="ws-origin" type="button" onClick={() => {setPanelOpen(false); setMetricsOpen(true);}}
+            title={runtimeProvenance.reason || "正在读取凭据"}>运行来源未核验</button>
         )}
       </footer>
       <ModelHubModal

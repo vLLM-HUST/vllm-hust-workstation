@@ -922,34 +922,32 @@ export default function AgentLabModal({ open, currentModel, accentColor, onClose
     }
 
     let cancelled = false;
-    const bootstrap = async () => {
+    const refreshStatus = async () => {
       try {
-        await Promise.all([loadStatus(), loadContext()]);
-        if (!cancelled) {
-          setStatusError("");
-          setContextError("");
-        }
-      } catch (loadError: unknown) {
-        if (!cancelled) {
-          const message = (loadError as Error)?.message || "加载 EvoScientist 状态失败";
-          setStatusError(message);
-          setContextError(message);
-        }
+        await loadStatus();
+        if (!cancelled) setStatusError("");
+      } catch (error) {
+        if (!cancelled) setStatusError("无法读取科研服务状态 · " + (error as Error).message);
       }
     };
+    void refreshStatus();
+    const timer = window.setInterval(refreshStatus, 15000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [open]);
 
-    bootstrap();
-    const timer = window.setInterval(() => {
-      loadStatus().catch(() => {
-        // Keep last known status on transient failure.
-      });
-    }, 15000);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [open, loadContext]);
+  const commandMode = serviceStatus?.evoScientist.commandMode;
+  useEffect(() => {
+    // Reading sessions launches a helper inside the EvoScientist directory.
+    // Wait for a usable integration and retry when a later probe discovers it.
+    if (!open || !commandMode || commandMode === "unavailable") return;
+    let cancelled = false;
+    void loadContext().then(() => {
+      if (!cancelled) setContextError("");
+    }).catch((error: Error) => {
+      if (!cancelled) setContextError("无法加载工作区与会话 · " + error.message);
+    });
+    return () => { cancelled = true; };
+  }, [open, commandMode, loadContext]);
 
   useEffect(() => {
     if (!selectedWorkspacePath || typeof window === "undefined") {
@@ -1187,11 +1185,21 @@ export default function AgentLabModal({ open, currentModel, accentColor, onClose
               selectedWorkspacePath={selectedWorkspacePath}
             />
           </div>
+        ) : commandMode === "unavailable" && !runs.length && !running ? (
+          <section className="ws-evo-setup">
+            <Bot size={30} />
+            <h2>科研任务暂不可用</h2>
+            <p>当前工作站未检测到 EvoScientist。配置科研运行环境后，即可选择工作区、恢复会话和查看子任务进度。</p>
+            <div><span>科研运行环境</span><b>未连接</b></div>
+            <div><span>推理服务</span><b>{backendReady ? "已连接" : "未就绪"}</b></div>
+            {statusError && <p role="alert">{statusError}</p>}
+            <button type="button" onClick={() => setViewMode("control")}><Wrench size={15}/>查看控制台</button>
+          </section>
         ) : (
         <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-12 md:overflow-hidden">
           <section className="space-y-4 border-b border-white/10 p-4 sm:p-5 md:col-span-4 md:overflow-y-auto md:border-b-0 md:border-r">
             <div className="rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-white/60 leading-5">
-              <p>当前模型：{currentModel}</p>
+              <p>当前模型：{currentModel || "暂未连接"}</p>
               <p>调用方式：workstation → EvoScientist 事件桥 → vllm-hust OpenAI 接口</p>
               <p>本地后端：{integrationReady ? "已绑定并可用" : backendReady ? "EvoScientist 已配置，等待链路稳定" : "本地后端未就绪"}</p>
               <p>后端地址：{evoStatus?.baseUrl ?? "加载中"}</p>
@@ -1237,6 +1245,7 @@ export default function AgentLabModal({ open, currentModel, accentColor, onClose
                     });
                   }}
                   className="text-white/45 hover:text-white/80"
+                  disabled={commandMode === "unavailable"}
                   title="刷新会话列表"
                 >
                   <RefreshCcw size={14} />
@@ -1351,7 +1360,7 @@ export default function AgentLabModal({ open, currentModel, accentColor, onClose
           <section className="space-y-4 p-4 sm:p-5 md:col-span-8 md:overflow-y-auto">
             {runs.length === 0 && !running ? (
               <div className="h-full min-h-[360px] flex items-center justify-center text-center text-white/40 text-sm leading-7">
-                在左侧选择研究工作区或历史线程后输入任务，右侧会实时展示 todo、子代理执行流、审批/问答交互和最终研究结论
+                选择工作区或历史会话后输入研究问题。这里将显示任务清单、子代理进度、待审批事项和研究结论。
               </div>
             ) : null}
 

@@ -1,7 +1,4 @@
-import { getAppConfig } from "@/lib/config";
-import WorkstationClient from "@/components/WorkstationClient";
-
-export default function Page() {
-  const cfg = getAppConfig();
-  return <WorkstationClient config={cfg} />;
+// The shared layout owns the live chat so drafts and streaming survive navigation.
+export default function ChatPage() {
+  return null;
 }

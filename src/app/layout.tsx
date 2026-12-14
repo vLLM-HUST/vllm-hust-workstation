@@ -1,17 +1,17 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import WorkstationClient from "@/components/WorkstationClient";
 import "./globals.css";
 import "katex/dist/katex.min.css";
 import { getAppConfig } from "@/lib/config";
 
-const inter = Inter({ subsets: ["latin"] });
+import "./workspace.css";
 
 const themeInitializer = `(() => {
   try {
     const stored = localStorage.getItem("vllm_hust_theme");
     const theme = stored === "light" || stored === "dark"
       ? stored
-      : (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      : "dark";
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
   } catch (_) {
@@ -40,8 +40,8 @@ export default function RootLayout({
         <style>{`:root { --accent: ${cfg.accentColor}; }`}</style>
         <script dangerouslySetInnerHTML={{ __html: themeInitializer }} />
       </head>
-      <body className={`${inter.className} app-body antialiased`}>
-        {children}
+      <body className="app-body antialiased">
+        <WorkstationClient config={cfg}>{children}</WorkstationClient>
       </body>
     </html>
   );

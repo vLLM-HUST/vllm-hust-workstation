@@ -1,6 +1,7 @@
 "use client";
 import { modelChoiceLabel } from "@/lib/modelDisplay";
-import Link from "next/link";
+import SectionHeader from "./SectionHeader";
+import { FlaskConical, KeyRound } from "lucide-react";
 import { useRef, useState } from "react";
 
 type Target = { id: string; model: string; engine_model: string; shared: boolean };
@@ -131,10 +132,10 @@ export default function ResearchClient() {
     finally { setBusy(false); }
   }
   const box = "app-control rounded-lg border px-3 py-2";
-  return <main className="app-text mx-auto max-w-5xl space-y-5 px-4 py-6">
-    <header className="flex items-center justify-between"><h1 className="text-xl font-semibold">研究模式</h1><Link href="/" className={box}>返回聊天</Link></header>
-    <p className="app-text-muted">原始 Completions · 固定物理后端 · 引擎指标 · 受控实验。此页面不添加 chat template、系统提示词、搜索或 SAGE 答案改写。</p>
-    {!token ? <section className="space-y-2"><p className="app-text-muted">研究权限与管理页面登录分开验证。请在这里填写已获授权的研究凭据；首次部署由所有者使用现有管理员凭据验收，普通聊天密钥不会自动获得研究权限。</p><div className="flex flex-wrap gap-2"><input type="password" autoComplete="off" aria-label="研究凭据" className={box} value={inputKey} onChange={event => setInputKey(event.target.value)} placeholder="个人研究凭据" /><button className={box} disabled={busy || !inputKey} onClick={() => void login()}>验证研究权限</button></div></section> :
+  return <main className="app-text ws-research mx-auto max-w-5xl space-y-5 px-4 py-6">
+    <SectionHeader category={<><FlaskConical size={17}/>推理实验</>} title="研究模式"
+      description="原始 Completions · 固定物理后端 · 引擎指标 · 受控实验。此页面不添加 chat template、系统提示词、搜索或 SAGE 答案改写。"/>
+    {!token ? <section className="ws-research-access space-y-4"><h2><KeyRound size={18}/>验证研究权限</h2><p className="app-text-muted">请填写已获授权的个人研究凭据。普通聊天密钥不具备研究权限，首次部署由所有者使用管理员凭据验收。</p><div className="flex flex-wrap gap-2"><input type="password" autoComplete="off" aria-label="研究凭据" className={box} value={inputKey} onChange={event => setInputKey(event.target.value)} placeholder="个人研究凭据" /><button className={box} disabled={busy || !inputKey} onClick={() => void login()}>验证研究权限</button></div></section> :
       <section className="flex flex-wrap gap-2"><select aria-label="固定研究后端" className={box} disabled={busy} value={model} onChange={event => { setModel(event.target.value); setEngine(null); setMetrics(""); setPlan(null); setReceipt(null); setOutput(""); setStatus("已切换固定后端；等待新请求，未沿用上一后端计时。"); }}>
         {targets.map(target => <option key={target.id} value={target.model}>{modelChoiceLabel(target.model, targets.map(item => item.model))} · {target.shared ? "共享只读配置" : "隔离实验"}</option>)}</select>
         <button className={box} disabled={busy} onClick={() => void observe()}>读取引擎状态与指标</button><button className={box} disabled={busy} onClick={() => { setToken(""); setTargets([]); setEngine(null); setMetrics(""); setReceipt(null); setOutput(""); }}>退出研究权限</button></section>}

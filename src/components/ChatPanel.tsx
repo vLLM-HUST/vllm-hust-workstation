@@ -1,10 +1,11 @@
 "use client";
 import HardwareDetails from "./HardwareDetails";
+import { Signal } from "./WorkspaceArt";
 import { modelDisplayName } from "@/lib/modelDisplay";
 
 import { useRef, useCallback, useState } from "react";
 import {
-  Send,
+  ArrowUp, ArrowUpRight, BarChart3, Code2, FlaskConical, RefreshCw, Sparkles,
   Bot,
   User,
   Square,
@@ -137,6 +138,23 @@ function MessageBubble({ msg, accentColor, streaming, onAuditMessage }: { msg: M
   );
 }
 
+const examples = [
+  [
+    ["性能分析", "如何判断首字延迟的瓶颈在排队还是预填充？"],
+    ["代码助手", "用 Python 编写一个并发请求脚本，统计吞吐和 P95 延迟。"],
+    ["实验设计", "如何设计多轮对话实验，验证 KV 缓存的复用收益？"],
+  ], [
+    ["性能分析", "为什么批量增大后吞吐上升，单个请求却变慢了？"],
+    ["代码助手", "写一个流式对话客户端，分别记录首字和端到端耗时。"],
+    ["实验设计", "设计一次投机解码消融实验，需要采集哪些指标？"],
+  ], [
+    ["性能分析", "如何估算长上下文推理需要多少显存？"],
+    ["代码助手", "把 JSONL 请求日志按并发数分组，计算平均吞吐和延迟。"],
+    ["实验设计", "用相同的题集对比两套推理引擎，如何控制变量？"],
+  ],
+];
+const exampleIcons = [BarChart3, Code2, FlaskConical];
+
 export default function ChatPanel({
   sessionNotice,
   onImportMessages,
@@ -159,7 +177,21 @@ export default function ChatPanel({
 }: ChatPanelProps) {
   const online = serviceStatus === "online";
   const checking = serviceStatus === "checking";
+  const empty = messages.length === 0;
+  const [exampleIndex, setExampleIndex] = useState(0);
   const [input, setInput] = useState("");
+  const fillExample = (prompt: string) => {
+    const field = textareaRef.current;
+    if (!field) return;
+    const next = input.trim() ? input + "\n" + prompt : prompt;
+    setInput(next);
+    requestAnimationFrame(() => {
+      field.focus();
+      field.style.height = "auto";
+      field.style.height = Math.min(field.scrollHeight,180) + "px";
+      field.setSelectionRange(next.length,next.length);
+    });
+  };
   const [importError, setImportError] = useState("");
   const importRef = useRef<HTMLInputElement>(null);
   const follow = useChatFollow(messages, messages.length === 0);
@@ -174,7 +206,7 @@ export default function ChatPanel({
   }, [input, loading, onSend, model, online]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       handleSend();
     }
@@ -187,68 +219,17 @@ export default function ChatPanel({
   };
 
   return (
-    <div className="relative min-w-0 flex-1 flex flex-col overflow-hidden">
-      {/* Messages */}
-      <div ref={follow.viewport} role="region" aria-label="对话记录" className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6" onScroll={follow.onScroll}>
+    <div className={clsx("ws-chat",empty && "is-empty")}>
+      {empty && <div className="ws-hero workspace-welcome">
+        <Signal/>
+        <div className="ws-hero-copy">
+          <div><Sparkles size={18}/>智能对话</div>
+          <h1>今天想<span>探索什么？</span></h1>
+        </div>
+      </div>}
+      <div ref={follow.viewport} role="region" aria-label="对话记录" hidden={empty}
+        className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6" onScroll={follow.onScroll}>
         <div ref={follow.content} className="mx-auto max-w-4xl space-y-5">
-        {messages.length === 0 && (
-          <div className="flex min-h-[calc(100vh-15rem)] items-center justify-center py-6 sm:min-h-[32rem]">
-            <section className="app-card workspace-welcome w-full max-w-2xl rounded-3xl p-5 text-left sm:p-8">
-              <div className="flex items-start gap-4">
-            <div
-                  className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl sm:h-14 sm:w-14"
-              style={{ background: `${accentColor}20` }}
-            >
-                  <Bot size={26} style={{ color: "var(--focus)" }} />
-            </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="app-text-muted text-[11px] font-semibold uppercase tracking-[0.18em]">Private inference</span>
-                    <span className={online ? "text-emerald-300" : checking ? "text-amber-300" : "text-red-300"}>● {online ? "服务在线" : checking ? "正在核验" : "服务离线"}</span>
-                  </div>
-                  <h1 className="app-text mt-2 text-xl font-semibold tracking-tight sm:text-2xl">
-                    {online ? "推理工作区已就绪" : checking ? "正在核验推理服务" : "推理服务暂时离线"}
-                  </h1>
-                  <p className="app-text-muted mt-2 text-sm leading-6">
-                    {online
-                      ? "推理服务在线；各后端运行来源的核验范围与限制可在运行状态中查看。"
-                      : checking
-                        ? "正在读取模型、服务健康与运行来源；核验完成前不作在线或离线判断。"
-                        : "页面仍保留模型、硬件与运行来源证据；可在运行状态中查看探测结果。"}
-                  </p>
-                </div>
-              </div>
-
-              <div className="app-surface-muted app-border mt-5 rounded-2xl border p-4">
-                <p className="app-text-muted text-[11px] font-semibold uppercase tracking-wider">当前模型</p>
-                <p className="app-text-secondary mt-1 truncate font-mono text-sm" title={model ? modelDisplayName(model) : undefined}>{model ? modelDisplayName(model) : "正在读取实际运行模型…"}</p>
-                <HardwareDetails>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {[hardware.npu, hardware.cpu, hardware.memory].filter(Boolean).map((item) => (
-                    <span key={item} className="app-control rounded-full border px-2.5 py-1 text-[11px]">{item}</span>
-                  ))}
-                </div>
-                </HardwareDetails>
-              </div>
-
-              <div className="mt-5 grid gap-2 sm:grid-cols-2">
-                {["分析当前推理服务的性能指标", "帮我排查一次请求的延迟瓶颈"].map((suggestion) => (
-                  <button
-                    key={suggestion}
-                    onClick={() => onSend(suggestion)}
-                    className="app-control rounded-xl border px-3 py-2.5 text-left text-xs transition-colors"
-                  >
-                    {suggestion}
-                  </button>
-                ))}
-              </div>
-              <button type="button" onClick={onOpenMetrics} className="app-text-secondary mt-4 inline-flex items-center gap-2 text-xs font-medium hover:underline">
-                <Gauge size={14} /> 查看模型、监控与运行来源
-              </button>
-            </section>
-            </div>
-        )}
-
         {messages.map((msg, index) => (
           <MessageBubble key={msg.id} msg={msg} accentColor={accentColor}
             onAuditMessage={onAuditMessage}
@@ -276,54 +257,32 @@ export default function ChatPanel({
       </div>
 
       {/* Input */}
-      <div className="app-divider border-t px-3 pb-3 pt-2 sm:px-6 sm:pb-5">
+      <div className="ws-input-zone">
         {follow.away && <div className="mx-auto mb-2 flex max-w-4xl justify-center">
           <button type="button" onClick={follow.latest} className="app-control inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs shadow-sm"><ArrowDown size={13} />{follow.unread ? "有新内容 · 回到最新" : "回到最新"}</button>
           <span role="status" className="sr-only">{follow.unread ? "有新回答内容，可点击回到最新" : ""}</span>
         </div>}
-        <div className="app-control workspace-composer mx-auto flex max-w-4xl flex-wrap items-end gap-2 rounded-2xl border px-3 py-3 transition-colors sm:flex-nowrap sm:gap-3 sm:px-4">
+        <div className="workspace-composer">
           <textarea
             ref={textareaRef}
             value={input}
             onChange={handleInput}
             onKeyDown={handleKeyDown}
-            placeholder="输入消息…"
+            placeholder="输入问题、粘贴代码或实验数据…"
             rows={1}
             aria-label="输入消息"
             className="min-w-0 basis-full flex-1 bg-transparent text-white/90 text-sm placeholder-white/25 resize-none focus:outline-none leading-relaxed sm:basis-auto"
             style={{ minHeight: "24px", maxHeight: "180px" }}
           />
-          <div className="ml-auto flex items-center gap-2 flex-shrink-0 mb-0.5">
-            <button
-              type="button"
-              onClick={onToggleThinking}
-              className={clsx(
-                "w-8 h-8 rounded-xl flex items-center justify-center transition-colors border",
-                thinkingEnabled
-                  ? "text-violet-200 border-violet-400/35 bg-violet-400/15"
-                  : "text-white/30 border-white/10 hover:text-white/60 hover:border-white/20"
-              )}
-              title={thinkingEnabled ? "深度思考：已开启" : "深度思考：已关闭"}
-              aria-pressed={thinkingEnabled}
-            >
-              <Lightbulb size={14} />
+          <div className="ws-actions">
+            <button type="button" className="ws-mode" onClick={onToggleThinking}
+              title={thinkingEnabled ? "深度思考：已开启" : "深度思考：已关闭"} aria-pressed={thinkingEnabled}>
+              <Lightbulb size={16} />深度思考
             </button>
-            {searchEnabled && (
-              <button
-                type="button"
-                onClick={onToggleWebSearch}
-                className={clsx(
-                  "w-8 h-8 rounded-xl flex items-center justify-center transition-colors border",
-                  webSearch
-                    ? "text-sky-200 border-sky-400/35 bg-sky-400/15"
-                    : "text-white/30 border-white/10 hover:text-white/60 hover:border-white/20"
-                )}
-                title={webSearch ? "联网搜索：已开启" : "联网搜索：已关闭"}
-                aria-pressed={webSearch}
-              >
-                <Globe size={14} />
-              </button>
-            )}
+            {searchEnabled && <button type="button" className="ws-mode" onClick={onToggleWebSearch}
+              title={webSearch ? "联网搜索：已开启" : "联网搜索：已关闭"} aria-pressed={webSearch}>
+              <Globe size={16} />联网搜索
+            </button>}
             <details className="workspace-tools relative" onKeyDown={event => {
               if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
             }}>
@@ -364,32 +323,42 @@ export default function ChatPanel({
             )}
               </div>
             </details>
+            <span className="ws-keys">Enter 发送 · Shift + Enter 换行</span>
             <button
               onClick={loading ? onStop : handleSend}
               aria-label={loading ? "停止生成" : "发送消息"}
               disabled={!loading && (!input.trim() || serviceStatus !== "online" || !model.trim())}
-              className="w-8 h-8 rounded-xl flex items-center justify-center transition-all"
-              style={
-                loading || (input.trim() && serviceStatus === "online")
-                  ? { background: accentColor }
-                  : { background: "rgba(255,255,255,0.1)" }
-              }
+              className="ws-send"
+              title={loading ? "停止生成" : online ? "发送消息" : "连接推理服务后即可发送"}
             >
-              {loading ? (
-                <Square size={14} className="text-white" />
-              ) : (
-                <Send size={14} className="text-white" />
-              )}
+              {loading ? <Square size={16} /> : <ArrowUp size={21} strokeWidth={2.5}/>}
             </button>
           </div>
         </div>
         {(sessionNotice || importError) && <p role="status" className="app-text-muted mt-2 text-xs">{importError || sessionNotice}</p>}
-        <div className="app-text-muted mx-auto mt-2 flex max-w-4xl items-center justify-center gap-3 text-xs">
-          <p className="hidden sm:block">本地算力推理 · 请求经工作站转发</p>
-          {searchEnabled && webSearch && <span className="text-sky-300/80">🌐 联网搜索已开启</span>}
-          {thinkingEnabled && <span className="text-violet-300/80">💡 深度思考已开启</span>}
-        </div>
+        {(empty || !online) && <div className="ws-availability">
+          <span>{online ? `推理工作区已就绪 · ${modelDisplayName(model)}` : checking ? "正在核验推理服务" : "推理服务暂时离线，可先编辑问题。"}</span>
+          <button type="button" onClick={onOpenMetrics}><Gauge size={14}/>查看运行状态</button>
+          {empty && (hardware.npu || hardware.cpu || hardware.memory) && <HardwareDetails>
+            <div className="ws-hardware">{[hardware.npu,hardware.cpu,hardware.memory].filter(Boolean).join(" · ")}</div>
+          </HardwareDetails>}
+        </div>}
       </div>
+      {empty && <section className="ws-examples" aria-label="示例问题">
+        <div className="ws-examples-heading">
+          <h2>试试这些问题</h2>
+          <button type="button" onClick={()=>setExampleIndex(i=>(i+1)%examples.length)}><RefreshCw size={14}/>换一组</button>
+        </div>
+        <div className="ws-example-grid">
+          {examples[exampleIndex].map(([topic,prompt],i)=>{
+            const Icon=exampleIcons[i];
+            return <button key={topic} type="button" onClick={()=>fillExample(prompt)} title="填入输入框">
+              <span><i><Icon size={18}/></i>{topic}<ArrowUpRight size={16}/></span>
+              <span>{prompt}</span>
+            </button>;
+          })}
+        </div>
+      </section>}
     </div>
   );
 }
