@@ -68,8 +68,8 @@ export async function GET() {
   }
 
   const internal = getInternalMetricsSnapshot();
-  const live = metricsProbe.snapshot;
-  const stats = statsProbe.snapshot;
+  const live: Partial<MetricsSnapshot> = metricsProbe.snapshot;
+  const stats: Partial<MetricsSnapshot> = statsProbe.snapshot;
   const merged = { ...compactMetrics(internal), ...live, ...stats };
   // Configured defaults and historical metric labels are not current model
   // identity. Use the same healthy-engine preference as /api/models, and never
@@ -91,6 +91,9 @@ export async function GET() {
     gpuMemTotalGb: merged.gpuMemTotalGb ?? 0,
     uptimeSeconds: merged.uptimeSeconds ?? 0,
     totalRequestsServed: traffic?.totalSuccesses ?? merged.totalRequestsServed ?? 0,
+    latencyKind: traffic?.windows["24h"].p50LatencyMs != null ? "gateway24h"
+      : (stats.avgLatencyMs ?? live.avgLatencyMs) != null ? "upstream" : "local",
+    throughputKind: (stats.tokensPerSecond ?? live.tokensPerSecond) != null ? "platform" : "estimated",
     avgLatencyMs: traffic?.windows["24h"].p50LatencyMs ?? merged.avgLatencyMs ?? 0,
     modelName,
     backendType: merged.backendType ?? (process.env.BACKEND_TYPE || "CPU"),

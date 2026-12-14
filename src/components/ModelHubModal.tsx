@@ -1,4 +1,5 @@
 "use client";
+import { ModelList, type PickerProps } from "./ChatModels";
 import HardwareDetails from "./HardwareDetails";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -10,14 +11,16 @@ import type { ModelHubCatalog, ModelHubModel } from "@/types";
 interface ModelHubModalProps {
   open: boolean;
   currentModel: string;
+  picker?: PickerProps;
   onClose: () => void;
 }
 
 export default function ModelHubModal({
   open,
-  currentModel,
+  currentModel, picker,
   onClose,
 }: ModelHubModalProps) {
+  const [weights, setWeights] = useState(false);
   const dialogRef = useDialogFocus(open, onClose);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -60,7 +63,7 @@ export default function ModelHubModal({
   useEffect(() => {
     if (!open) {
       ++epoch.current;
-      setQuery(""); setFilter("all");
+      setWeights(false); setQuery(""); setFilter("all");
       setAdminToken(""); setTokenInput(""); setShowLogin(false); setPayload(null); setCatalog([]);
       return;
     }
@@ -127,7 +130,7 @@ export default function ModelHubModal({
         <div className="px-6 py-5 border-b border-white/10 flex items-center justify-between">
           <div>
             <h2 className="app-text flex items-center gap-2 text-xl font-semibold"><Boxes size={20}/>模型库</h2>
-            <p className="app-text-muted text-sm mt-1">浏览模型与权重状态。下载不会部署模型或切换推理服务。</p>
+            <p className="app-text-muted text-sm mt-1">在线模型可直接对话。下载权重不会部署模型或切换推理服务。</p>
           </div>
           <button
             type="button"
@@ -139,6 +142,14 @@ export default function ModelHubModal({
           </button>
         </div>
 
+        {picker && <div className="desk-tabs">
+          <button onClick={()=>setWeights(false)} aria-pressed={!weights}>在线可用 · {picker.ids.length}</button>
+          <button onClick={()=>setWeights(true)} aria-pressed={weights}>全部权重</button>
+        </div>}
+        {picker && !weights ? <section className="overflow-auto px-6 py-4">
+          <p className="desk-hint">选择后用于下一条对话，不影响已发送的请求。容量单位为 tokens。</p>
+          <ModelList {...picker} onPick={id=>{picker.onPick(id);onClose();}}/>
+        </section> : <>
         <div className="px-6 py-3 border-b app-border text-sm space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="app-text-secondary">{isAdmin ? "管理员 · 下载管理" : "只读浏览"}</span>
@@ -331,6 +342,7 @@ export default function ModelHubModal({
             })}
           </div>
         </div>
+        </>}
       </div>
     </div>
   );

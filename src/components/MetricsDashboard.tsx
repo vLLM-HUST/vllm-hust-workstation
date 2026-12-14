@@ -14,10 +14,12 @@ import RuntimeStackCard from "@/components/RuntimeStackCard";
 import clsx from "clsx";
 import { useDialogFocus } from "@/components/useDialogFocus";
 import LocalServiceCard from "@/components/LocalServiceCard";
-import type { MetricsSnapshot, ServiceProbeStatus } from "@/types";
+import { timings } from "@/lib/comparison";
+import type { Message, MetricsSnapshot, ServiceProbeStatus } from "@/types";
 import type { RuntimeProvenance } from "@/lib/runtimeProvenance";
 
 interface MetricsDashboardProps {
+  conversation?: Message[];
   snapshot: MetricsSnapshot | null;
   history: { time: number; tps: number; latency: number; gpu: number }[];
   accentColor: string;
@@ -150,7 +152,27 @@ function GpuBar({ used, total, color }: { used: number; total: number; color: st
   );
 }
 
+function ChatTimings({conversation}:{conversation:Message[]}) {
+  const rows=timings(conversation);
+  if(!rows.length) return null;
+  const render=(v:typeof rows[number]["first"] | undefined)=>
+    v ? v.p50.toFixed(1)+" / "+v.p95.toFixed(1)+" ms · "+v.n+" 条" : "—";
+  return <section className="app-card rounded-xl p-4 space-y-3 text-xs">
+    <h3 className="app-text font-semibold">当前对话 · 客户端 P50 / P95</h3>
+    {rows.map(row=><div key={row.id}>
+      <b className="app-text">{modelChoiceLabel(row.id,rows.map(r=>r.id))}</b>
+      <dl className="desk-timings">
+        <dt>首次输出</dt><dd>{render(row.first)}</dd>
+        <dt>TPOT</dt><dd>{render(row.tpot)}</dd>
+        <dt>总耗时</dt><dd>{render(row.total)}</dd>
+      </dl>
+    </div>)}
+    <p className="app-text-muted leading-relaxed">按对话中正常完成的回复统计，含对比的两路回答。首次输出含网络等待。仅对关闭思考、有输出用量且收到多次增量的回复计算 TPOT。小样本分位数仅供参考。</p>
+  </section>;
+}
+
 export default function MetricsDashboard({
+  conversation,
   snapshot,
   history,
   accentColor,
@@ -197,6 +219,7 @@ export default function MetricsDashboard({
       </div>
 
       <div className="flex min-w-0 max-w-full flex-col gap-3 px-4 py-4">
+        {open && conversation && <ChatTimings conversation={conversation}/>}
         <LocalServiceCard />
 
         <div className="app-card rounded-xl p-4 space-y-3">
@@ -243,17 +266,17 @@ export default function MetricsDashboard({
         <div className="grid grid-cols-2 gap-2">
         <StatCard
           icon={<Zap size={14} />}
-          label="吞吐率"
+          label={s?.throughputKind === "estimated" ? "最近请求 · 估算吞吐" : "平台吞吐率"}
           value={s ? s.tokensPerSecond.toFixed(1) : "—"}
           unit="tok/s"
           color="var(--chart-purple)"
         />
         <StatCard
           icon={<Clock size={14} />}
-          label="首 token 延迟"
-          value={s ? s.avgLatencyMs.toFixed(0) : "—"}
+          label={s?.latencyKind === "gateway24h" ? "网关延迟 · P50" : s?.latencyKind === "local" ? "本进程平均延迟" : "上游报告延迟"}
+          value={s?.avgLatencyMs ? s.avgLatencyMs.toFixed(0) : "—"}
           unit="ms"
-          sub="P50 · 未采集时为 0"
+          sub={s?.latencyKind === "gateway24h" ? "过去 24 小时 · 平台请求" : "平台统计 · 非单次首字"}
           color="var(--chart-blue)"
         />
         <StatCard
@@ -286,7 +309,7 @@ export default function MetricsDashboard({
 
         <div className="grid grid-cols-2 gap-2">
           <MiniChart data={history} dataKey="tps" color="var(--chart-purple)" label="吞吐趋势" />
-          <MiniChart data={history} dataKey="latency" color="var(--chart-blue)" label="延迟趋势" />
+          <MiniChart data={history} dataKey="latency" color="var(--chart-blue)" label="平台请求延迟趋势" />
         </div>
 
         <div className="grid grid-cols-2 gap-2">

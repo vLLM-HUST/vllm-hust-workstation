@@ -149,7 +149,7 @@ export default function LocalServiceCard() {
 
       <div className="app-text-muted space-y-1 text-xs">
         <p>目标：{status?.isLocalTarget === false ? "平台内部服务" : status?.baseUrl ?? "加载中"}</p>
-        <p>模型：{status ? modelDisplayName(status.currentModel ?? status.desiredModel ?? "未探测到") : "正在核验"}</p>
+        <p>服务探测模型：{status ? modelDisplayName(status.currentModel ?? status.desiredModel ?? "未探测到") : "正在核验"}</p>
       </div>
 
       <details className="app-card-flat rounded-xl p-3 text-xs leading-5">

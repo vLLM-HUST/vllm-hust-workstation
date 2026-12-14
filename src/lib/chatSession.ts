@@ -1,3 +1,4 @@
+import { validAttachments } from "./attachments";
 import type { Message } from "@/types";
 
 export const CHAT_SESSION_KEY = "vllm_hust_chat_session_v1";
@@ -25,12 +26,25 @@ export function decodeChatSession(text: string): { messages: Message[]; streamin
       if (item[key] !== undefined && typeof item[key] !== "string") throw new Error("会话文字字段无效");
       if (item[key] !== undefined) message[key] = item[key];
     }
-    for (const key of ["tokensUsed", "latencyMs"] as const) {
+    for (const key of ["tokensUsed", "latencyMs", "inputTokens", "durationMs", "tpotMs"] as const) {
       if (item[key] !== undefined && (typeof item[key] !== "number" || !Number.isFinite(item[key]) || item[key]! < 0)) {
         throw new Error("会话统计字段无效");
       }
       if (item[key] !== undefined) message[key] = item[key];
     }
+    for(const key of ["modelId","actualModel","comparison"] as const) {
+      if(typeof item[key] === "string" && item[key].length<=512) message[key]=item[key];
+    }
+    // Older workstation exports kept the selected route in requestedModel.
+    const legacy=(item as Message & {requestedModel?:unknown}).requestedModel;
+    if(!message.modelId && typeof legacy==="string" && legacy.length<=256) message.modelId=legacy;
+    if(item.files!==undefined) {
+      if(item.role!=="user" || !validAttachments(item.files)) throw new Error("附件格式无效。");
+      message.files=item.files.map(({name,kind,data})=>({name,kind,data}));
+    }
+    if(typeof item.chosen==="boolean") message.chosen=item.chosen;
+    if(typeof item.helpful==="boolean") message.helpful=item.helpful;
+    if(typeof item.thinking==="boolean") message.thinking=item.thinking;
     if (item.completionStatus !== undefined) {
       if (!statuses.has(item.completionStatus)) throw new Error("会话完成状态无效");
       message.completionStatus = item.completionStatus;
@@ -38,8 +52,13 @@ export function decodeChatSession(text: string): { messages: Message[]; streamin
     return message;
   });
   if (data.streaming && messages.at(-1)?.role === "assistant") {
-    messages[messages.length - 1] = { ...messages.at(-1)!, completionStatus: "interrupted",
-      completionNotice: "上次生成因页面关闭或刷新而中断；已保留收到的内容，未自动重新请求。" };
+    const last=messages.at(-1)!;
+    for(const item of messages) {
+      if(last.comparison ? (last.comparison === item.comparison && !item.completionStatus) : item === last) {
+        item.completionStatus="interrupted";
+        item.completionNotice="上次生成因页面关闭或刷新而中断；已保留收到的内容，未自动重新请求。";
+      }
+    }
   }
   return { messages, streaming: false };
 }
