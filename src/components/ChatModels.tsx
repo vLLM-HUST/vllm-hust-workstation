@@ -92,3 +92,25 @@ export function Budget({messages,draft,profile,children}:{
     </div>
   </details>;
 }
+
+export function ComparePicker({picker,other,setOther,busy}:{
+  picker:PickerProps; other:string; setOther:(value:string)=>void; busy:boolean;
+}) {
+  const ref=useDismiss();
+  if(picker.ids.length<2) return null;
+  return <details ref={ref} className="desk-pop desk-right">
+    <summary aria-label="模型对比" data-on={!!other}>
+      {other ? "对比 · "+modelChoiceLabel(other,picker.ids) : "模型对比"}<ChevronDown size={14}/>
+    </summary>
+    <div className="desk-fly">
+      <p className="desk-hint">另一款模型 · 使用相同的对话记录并行回答</p>
+      <div className="desk-list">
+        {picker.ids.filter(id=>id!==picker.current).map(id=><button key={id}
+          disabled={busy} aria-pressed={other===id} onClick={()=>{ setOther(id); if(ref.current)ref.current.open=false; }}>
+          {modelChoiceLabel(id,picker.ids)}
+        </button>)}
+      </div>
+      <button className="desk-btn" disabled={busy} onClick={()=>{setOther("");if(ref.current)ref.current.open=false;}}>单模型对话</button>
+    </div>
+  </details>;
+}

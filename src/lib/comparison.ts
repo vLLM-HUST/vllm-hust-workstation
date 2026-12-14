@@ -1,14 +1,35 @@
 import type { Message } from "@/types";
 
-// Keep saved alternatives readable without feeding them into the next request.
-// Users can still start a branch from any archived reply.
-export function selectedPath(messages: Message[]) {
-  return messages.filter(m => {
-    if (!m.content.trim()) return false;
-    if (m.role !== "assistant") return true;
-    if (m.comparison && !m.chosen) return false;
-    return !m.completionStatus || ["completed", "truncated"].includes(m.completionStatus);
+export function answerRows(messages:Message[]) {
+  const rows:Message[][]=[];
+  for(const m of messages) {
+    const last=rows.at(-1);
+    if(m.role==="assistant" && m.comparison && last?.[0].role==="assistant" && last[0].comparison===m.comparison)
+      last.push(m);
+    else rows.push([m]);
+  }
+  return rows;
+}
+
+export function selectedPath(messages:Message[]) {
+  return answerRows(messages).flatMap(row=>{
+    const m=row.length>1 ? row.find(item=>item.chosen) : row[0];
+    if(!m || (m.role==="assistant" && m.completionStatus && !["completed","truncated"].includes(m.completionStatus))) return [];
+    return m.content.trim() ? [m] : [];
   });
+}
+
+export function pendingChoice(messages:Message[]) {
+  const last=messages.at(-1);
+  if(!last?.comparison) return false;
+  const row=answerRows(messages).at(-1)!;
+  return row.length>1 && row.some(m=>!!m.content.trim() && (m.completionStatus==="completed" || m.completionStatus==="truncated"))
+    && !row.some(m=>m.chosen);
+}
+
+export function selectAnswer(messages:Message[], item:Message) {
+  if(!item.comparison || !item.content.trim()) return messages;
+  return messages.map(m=>m.comparison===item.comparison?{...m,chosen:m.id===item.id}:m);
 }
 
 export function speed(msg:Message) {
@@ -46,7 +67,7 @@ function quantiles(samples:number[]) {
   return {n:samples.length,p50:at(0.5),p95:at(0.95)};
 }
 
-// Group completed requests by the responding model.
+// Each model has its own observed set. Include both sides of a comparison.
 export function timings(messages:Message[]) {
   const groups=new Map<string,Message[]>();
   for(const m of messages) {

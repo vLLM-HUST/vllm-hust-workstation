@@ -12,8 +12,8 @@ import { requestAnswerAdvisory } from "@/lib/answerAdvisory";
 import Header from "@/components/Header";
 import { CompactChat } from "./CompactChat";
 import { asInput, includesImages, type Attachment } from "@/lib/attachments";
-import { selectedPath, branchAt, memoText, perTokenMs } from "@/lib/chatTurns";
-import { ChatBar } from "./ChatModels";
+import { selectedPath, selectAnswer, pendingChoice, branchAt, memoText, perTokenMs } from "@/lib/comparison";
+import { ChatBar, ComparePicker } from "./ChatModels";
 import type { Profiles } from "@/lib/chatProfile";
 import WorkspaceRail from "./WorkspaceRail";
 import ChatPanel from "@/components/ChatPanel";
@@ -333,8 +333,11 @@ export default function WorkstationClient({ config, children }: { config: AppCon
 
   const [compact,setCompact]=useState(false);
   const [sendError,setSendError]=useState("");
+  const [compareId,setCompareId]=useState("");
+  const other=compareId!==model && models.includes(compareId)?compareId:"";
   const chooseModel = (id: string) => {
     if (!models.includes(id)) return;
+    if(id===compareId) setCompareId("");
     setModel(id);
     session.setModel(id);
     try { sessionStorage.setItem("workstation.chat.model.v1",id); } catch { /* Storage unavailable */ }
@@ -342,221 +345,233 @@ export default function WorkstationClient({ config, children }: { config: AppCon
   const searchOn=webSearch;
   const handleSend = useCallback(
     async (text: string, previous = messages, target?:string, files?:Attachment[]) => {
-      const requestModel = target ?? model;
-      if (abortRef.current || !requestModel || !models.includes(requestModel)) return;
-      if (includesImages([...selectedPath(previous), {files}]) && !profiles[requestModel]?.vision) {
+      const targets = target ? [target] : [model,...(other?[other]:[])];
+      if (abortRef.current || targets.some(id=>!id || !models.includes(id)) || pendingChoice(previous)) return;
+      if(includesImages([...selectedPath(previous),{files}]) && targets.some(id=>!profiles[id]?.vision)) {
         setSendError("当前会话包含图片，请选择支持图片的模型，或新建纯文本会话。");
         return;
       }
       setSendError("");
-      const think = thinkingEnabled && profiles[requestModel]?.thinking !== false;
-      const webSearch = !files?.length && searchOn;
+      const comparing = targets.length > 1;
+      const think = thinkingEnabled && targets.every(id=>profiles[id]?.thinking!==false);
+      const webSearch = !comparing && !files?.length && searchOn;
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       const userMsg:Message={id:crypto.randomUUID(),role:"user",content:text,files,timestamp:Date.now()};
-      const assistantId = crypto.randomUUID();
-      const reply: Message = {
-        id: assistantId, role: "assistant", modelId: requestModel, content: "",
-        timestamp: Date.now(), thinking: think,
-      };
-      rememberModel(requestModel);
-      setMessages([...previous, userMsg, reply]);
+      const replies=targets.map((id):Message=>({
+        id:crypto.randomUUID(), role:"assistant", modelId:id, content:"", timestamp:Date.now(),
+        thinking:think, comparison:comparing?userMsg.id:undefined,
+      }));
+      rememberModel(targets[0]);
+      setMessages([...previous,userMsg,...replies]);
       setLoading(true);
       setSearchResults([]);
       setSearchQuery(text);
       setProcessSteps(createSteps({webSearch,stage:webSearch?"searching":"preparing",query:webSearch?text:undefined}));
+      const outcomes:string[]=[];
+      const report=(steps:ProcessStep[])=>{ if(!comparing) setProcessSteps(steps); };
+      if(comparing) setProcessSteps(createSteps({webSearch:false,stage:"generating",detail:"正在并行生成两份回答"}));
       try {
-        const startTs = Date.now();
-        let fullContent = "";
-        const chatStream = new ChatStreamAccumulator();
-        let firstToken = true;
-        let firstTokenTs = 0;
-        let lastContentTs = 0;
-        let resultCount: number | undefined;
-        let effectiveQuery = text;
-        const sse = new ChatSseDecoder();
-        let failed = false;
-        let aborted = false;
+        await Promise.all(replies.map(async (answer,index)=>{
+          const model=targets[index], assistantId=answer.id;
+          const startTs = Date.now();
+          let fullContent = "";
+          const chatStream = new ChatStreamAccumulator();
+          let firstToken = true;
+          let firstTokenTs = 0;
+          let lastContentTs = 0;
+          let resultCount: number | undefined;
+          let effectiveQuery = text;
+          const sse = new ChatSseDecoder();
+          let failed = false;
+          let aborted = false;
 
-        let actualModel:string | undefined;
-        let inputTokens:number | undefined;
-        let failureDetail="";
-        try {
-          // UI notices and private reasoning are never sent back as an answer.
-          const history = selectedPath([...previous,userMsg]).map(asInput);
+          let actualModel:string | undefined;
+          let inputTokens:number | undefined;
+          let failureDetail="";
+          try {
+            // UI notices and private reasoning are never sent back as an answer.
+            const history = selectedPath([...previous,userMsg]).map(asInput);
 
-          const res = await fetch("/api/chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ messages: history, model: requestModel, stream: true, web_search: webSearch, enable_thinking: think, max_tokens: profiles[requestModel]?.output }),
-            signal: ctrl.signal,
-          });
+            const res = await fetch("/api/chat", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ messages: history, model, stream: true, web_search: webSearch, enable_thinking: think, max_tokens: profiles[model]?.output }),
+              signal: ctrl.signal,
+            });
 
-          if (!res.ok || !res.body) {
-            let detail = `HTTP ${res.status}`;
-            try {
-              const payload = await res.json();
-              if (payload?.search) {
-                const results = Array.isArray(payload.search.results) ? payload.search.results : [];
-                resultCount = results.length;
-                effectiveQuery =
-                  typeof payload.search.query === "string" && payload.search.query.trim()
-                    ? payload.search.query
-                    : text;
-                setSearchQuery(effectiveQuery);
-                setSearchResults(results);
-              }
-              if (typeof payload?.error === "string" && payload.error.trim()) {
-                detail = payload.error.trim();
-              }
-            } catch {
-              // ignore non-json error body
-            }
-            throw new Error(detail);
-          }
-
-          const reader = res.body.getReader();
-          const decoder = new TextDecoder();
-
-          while (true) {
-            const { done, value } = await reader.read();
-            const events = sse.push(done ? decoder.decode() : decoder.decode(value, { stream: true }), done);
-            for (const event of events) {
-              if (event.kind === "done") { chatStream.markDone(); continue; }
-              if (event.kind !== "payload") continue;
-
+            if (!res.ok || !res.body) {
+              let detail = `HTTP ${res.status}`;
               try {
-                const json = event.payload as { type?: string; results?: unknown; query?: unknown };
-                if (json.type === "search_results") {
-                  const results = Array.isArray(json.results) ? json.results : [];
+                const payload = await res.json();
+                if (payload?.search) {
+                  const results = Array.isArray(payload.search.results) ? payload.search.results : [];
                   resultCount = results.length;
-                  effectiveQuery = typeof json.query === "string" && json.query.trim() ? json.query : text;
+                  effectiveQuery =
+                    typeof payload.search.query === "string" && payload.search.query.trim()
+                      ? payload.search.query
+                      : text;
                   setSearchQuery(effectiveQuery);
                   setSearchResults(results);
-                  setProcessSteps(
-                    createSteps({
-                      webSearch,
-                      stage: "generating",
-                      resultCount,
-                      query: effectiveQuery,
-                    })
-                  );
-                  continue;
                 }
-
-                const meta = json as {model?:string;usage?:{prompt_tokens?:number}};
-                if(typeof meta.model==="string") actualModel=meta.model;
-                if(typeof meta.usage?.prompt_tokens==="number") inputTokens=meta.usage.prompt_tokens;
-                const delta = chatStream.push(json);
-                if (delta.reasoning) {
-                  if (firstToken) {
-                    firstTokenTs = Date.now();
-                    firstToken = false;
-                    setProcessSteps(
-                      createSteps({
-                        webSearch,
-                        stage: "generating",
-                        resultCount,
-                        query: effectiveQuery,
-                      })
-                    );
-                  }
-                }
-
-                if (delta.content) {
-                  lastContentTs = Date.now();
-                  if (firstToken) {
-                    firstTokenTs = Date.now();
-                    firstToken = false;
-                    setProcessSteps(
-                      createSteps({
-                        webSearch,
-                        stage: "generating",
-                        resultCount,
-                        query: effectiveQuery,
-                      })
-                    );
-                  }
-                  fullContent = chatStream.content;
-                  setMessages((prev) =>
-                    prev.map((m) =>
-                      m.id === assistantId ? { ...m, content: fullContent } : m
-                    )
-                  );
+                if (typeof payload?.error === "string" && payload.error.trim()) {
+                  detail = payload.error.trim();
                 }
               } catch {
-                // Malformed SSE chunk — skip
+                // ignore non-json error body
               }
+              throw new Error(detail);
             }
-            if (done) break;
-          }
-        } catch (err: unknown) {
-          if ((err as Error)?.name !== "AbortError") {
-            failed = true;
-            failureDetail = (err as Error)?.message?.slice(0,220) || "";
-            const errMsg = (err as Error)?.message?.trim()
-              ? `抱歉，推理服务暂时无法响应。\n${(err as Error).message.trim()}`
-              : "抱歉，推理服务暂时无法响应。\n请确认 vllm-hust-gateway 已正常启动。";
-            setProcessSteps(
-              createSteps({
-                webSearch,
-                stage: "error",
-                resultCount,
-                query: effectiveQuery,
-                detail: errMsg,
-              })
+
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+
+            while (true) {
+              const { done, value } = await reader.read();
+              const events = sse.push(done ? decoder.decode() : decoder.decode(value, { stream: true }), done);
+              for (const event of events) {
+                if (event.kind === "done") { chatStream.markDone(); continue; }
+                if (event.kind !== "payload") continue;
+
+                try {
+                  const json = event.payload as { type?: string; results?: unknown; query?: unknown };
+                  if (json.type === "search_results") {
+                    const results = Array.isArray(json.results) ? json.results : [];
+                    resultCount = results.length;
+                    effectiveQuery = typeof json.query === "string" && json.query.trim() ? json.query : text;
+                    setSearchQuery(effectiveQuery);
+                    setSearchResults(results);
+                    report(
+                      createSteps({
+                        webSearch,
+                        stage: "generating",
+                        resultCount,
+                        query: effectiveQuery,
+                      })
+                    );
+                    continue;
+                  }
+
+                  const meta = json as {model?:string;usage?:{prompt_tokens?:number}};
+                  if(typeof meta.model==="string") actualModel=meta.model;
+                  if(typeof meta.usage?.prompt_tokens==="number") inputTokens=meta.usage.prompt_tokens;
+                  const delta = chatStream.push(json);
+                  if (delta.reasoning) {
+                    if (firstToken) {
+                      firstTokenTs = Date.now();
+                      firstToken = false;
+                      report(
+                        createSteps({
+                          webSearch,
+                          stage: "generating",
+                          resultCount,
+                          query: effectiveQuery,
+                        })
+                      );
+                    }
+                  }
+
+                  if (delta.content) {
+                    lastContentTs = Date.now();
+                    if (firstToken) {
+                      firstTokenTs = Date.now();
+                      firstToken = false;
+                      report(
+                        createSteps({
+                          webSearch,
+                          stage: "generating",
+                          resultCount,
+                          query: effectiveQuery,
+                        })
+                      );
+                    }
+                    fullContent = chatStream.content;
+                    setMessages((prev) =>
+                      prev.map((m) =>
+                        m.id === assistantId ? { ...m, content: fullContent } : m
+                      )
+                    );
+                  }
+                } catch {
+                  // Malformed SSE chunk — skip
+                }
+              }
+              if (done) break;
+            }
+          } catch (err: unknown) {
+            if ((err as Error)?.name !== "AbortError") {
+              failed = true;
+              failureDetail = (err as Error)?.message?.slice(0,220) || "";
+              const errMsg = (err as Error)?.message?.trim()
+                ? `抱歉，推理服务暂时无法响应。\n${(err as Error).message.trim()}`
+                : "抱歉，推理服务暂时无法响应。\n请确认 vllm-hust-gateway 已正常启动。";
+              report(
+                createSteps({
+                  webSearch,
+                  stage: "error",
+                  resultCount,
+                  query: effectiveQuery,
+                  detail: errMsg,
+                })
+              );
+            } else {
+              aborted = true;
+              report(
+                createSteps({
+                  webSearch,
+                  stage: "cancelled",
+                  resultCount,
+                  query: effectiveQuery,
+                  detail: "已停止当前生成",
+                })
+              );
+            }
+          } finally {
+            fullContent = chatStream.content;
+            const completion = chatStream.completion(aborted, failed);
+            const finalContent = fullContent.trim();
+            const durationMs = Date.now() - startTs;
+            const ttft = firstTokenTs ? firstTokenTs - startTs : undefined;
+            if (!failed && !aborted) {
+              report(
+                createSteps({
+                  webSearch,
+                  stage: completion.status === "completed" ? "done" : completion.status === "cancelled" ? "cancelled" : "error",
+                  resultCount,
+                  query: effectiveQuery,
+                  detail: completion.message || `${finalContent.length} 字符 · 首个生成增量 ${ttft ?? "—"}ms`,
+                })
+              );
+            }
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId
+                  ? { ...m, content: fullContent,
+                      completionStatus: completion.status, completionNotice: failureDetail ? completion.message+" "+failureDetail : completion.message,
+                      durationMs, actualModel, inputTokens,
+                      tpotMs: think || chatStream.thinking || completion.status!=="completed" ? undefined :
+                        perTokenMs(firstTokenTs,lastContentTs,chatStream.outputTokens),
+                      latencyMs: ttft, tokensUsed: chatStream.outputTokens }
+                  : m
+              )
             );
-          } else {
-            aborted = true;
-            setProcessSteps(
-              createSteps({
-                webSearch,
-                stage: "cancelled",
-                resultCount,
-                query: effectiveQuery,
-                detail: "已停止当前生成",
-              })
-            );
+            outcomes.push(completion.status);
+            if (completion.status === "completed" && fullContent.trim()) {
+              auditMessage(assistantId, text, fullContent);
+            }
           }
-        } finally {
-          fullContent = chatStream.content;
-          const completion = chatStream.completion(aborted, failed);
-          const finalContent = fullContent.trim();
-          const durationMs = Date.now() - startTs;
-          const ttft = firstTokenTs ? firstTokenTs - startTs : undefined;
-          if (!failed && !aborted) {
-            setProcessSteps(
-              createSteps({
-                webSearch,
-                stage: completion.status === "completed" ? "done" : completion.status === "cancelled" ? "cancelled" : "error",
-                resultCount,
-                query: effectiveQuery,
-                detail: completion.message || `${finalContent.length} 字符 · 首个生成增量 ${ttft ?? "—"}ms`,
-              })
-            );
-          }
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId
-                ? { ...m, content: fullContent,
-                    completionStatus: completion.status, completionNotice: failureDetail ? completion.message+" "+failureDetail : completion.message,
-                    durationMs, actualModel, inputTokens,
-                    tpotMs: think || chatStream.thinking || completion.status!=="completed" ? undefined :
-                      perTokenMs(firstTokenTs,lastContentTs,chatStream.outputTokens),
-                    latencyMs: ttft, tokensUsed: chatStream.outputTokens }
-                : m
-            )
-          );
-          if (completion.status === "completed" && fullContent.trim()) {
-            auditMessage(assistantId, text, fullContent);
-          }
+        }));
+        if(comparing) {
+          const ok=outcomes.filter(v=>v==="completed").length;
+          setProcessSteps(createSteps({webSearch:false,stage:ctrl.signal.aborted?"cancelled":ok===2?"done":"error",
+            detail:ok+" / 2 条回答正常完成"}));
         }
       } finally {
         setLoading(false);
         abortRef.current=null;
       }
     },
-    [messages, model, models, profiles, rememberModel, searchOn, thinkingEnabled, setMessages, auditMessage]
+    [messages, model, models, other, profiles, rememberModel, searchOn, thinkingEnabled, setMessages, auditMessage]
   );
 
   const handleStop = useCallback(() => {
@@ -565,7 +580,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
 
   function openChat(c:Conversation) {
     if(loading || !session.ready) return;
-    setSendError("");
+    setCompareId(""); setSendError("");
     session.open(c);
     if(c.model && models.includes(c.model)) chooseModel(c.model);
     setHistoryOpen(false);
@@ -586,6 +601,12 @@ export default function WorkstationClient({ config, children }: { config: AppCon
     }
     openChat(makeConversation(previous, (replacement?"编辑 · ":"重试 · ")+titleOf(session.active),"",target));
     void handleSend(replacement ?? messages[q].content,previous,target,messages[q].files);
+  }
+  function adopt(item:Message) {
+    if(loading) return;
+    setMessages(old=>selectAnswer(old,item));
+    setCompareId("");
+    if(item.modelId && models.includes(item.modelId))chooseModel(item.modelId);
   }
   const handleClear = () => {
     if(!loading && window.confirm("从本机删除当前对话及其全部消息？")) session.remove(session.active);
@@ -631,12 +652,13 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         {/* Keep one composer and one set of service probes across all routes. */}
         <main hidden={!inChat} className="ws-chat-pane">
           <ChatBar picker={picker} onHub={()=>setModelHubOpen(true)}>
+            <ComparePicker picker={picker} other={other} setOther={setCompareId} busy={loading}/>
             <button className="desk-btn desk-mobile" aria-label="查看历史" onClick={()=>setHistoryOpen(true)}><History size={17}/></button>
             <button className="desk-btn desk-mobile" aria-label="新对话" onClick={historyActions.create} disabled={historyActions.busy}><SquarePen size={17}/></button>
           </ChatBar>
           <ChatPanel
             key={session.active.id}
-            profile={profiles[model]} picker={picker}
+            profile={profiles[model]} picker={picker} other={other} onChoose={adopt}
             onRate={id=>setMessages(old=>old.map(m=>m.id===id?{...m,helpful:!m.helpful}:m))}
             draft={session.active.draft} onDraft={session.setDraft} onRevise={revise}
             sessionNotice={sendError||sessionNotice}
@@ -647,8 +669,8 @@ export default function WorkstationClient({ config, children }: { config: AppCon
             messages={messages}
             loading={loading}
             accentColor={accentColor}
-            webSearch={webSearch}
-            searchEnabled={searchEnabled}
+            webSearch={!other && webSearch}
+            searchEnabled={!other && searchEnabled}
             thinkingEnabled={thinkingEnabled}
             onSend={(text,files)=>handleSend(text, messages, undefined, files)}
             onStop={handleStop}

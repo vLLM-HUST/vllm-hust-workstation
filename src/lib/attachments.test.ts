@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { asInput, includesImages } from "./attachments";
 import { decodeChatSession, encodeChatSession } from "./chatSession";
-import { branchAt } from "./chatTurns";
+import { branchAt } from "./comparison";
 import { inputSize } from "./chatProfile";
 import type { Message } from "@/types";
 
