@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
+import SectionHeader from "./SectionHeader";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ExternalLink, Moon, Puzzle, Sun } from "lucide-react";
+import { ExternalLink, Puzzle } from "lucide-react";
 import { MOD_CATALOG_SOURCE, type ModAction, type ModCatalogPayload } from "@/lib/modCatalog";
 import { useDialogFocus } from "./useDialogFocus";
 import ModRuntimePanel from "./ModRuntimePanel";
@@ -26,7 +26,6 @@ export default function ModCenter() {
   const [pending, setPending] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
-  const [theme, setTheme] = useState("dark");
   const [confirmation, setConfirmation] = useState<{ id: string; action: ModAction } | null>(null);
   const [riskAcknowledged, setRiskAcknowledged] = useState(false);
   const closeConfirmation = useCallback(() => { if (!pending) setConfirmation(null); }, [pending]);
@@ -52,7 +51,6 @@ export default function ModCenter() {
     } finally { if (current === epoch.current) setLoading(false); }
   }, []);
   useEffect(() => {
-    setTheme(document.documentElement.dataset.theme || "dark");
     void load("");
     return invalidate;
   }, [load, invalidate]);
@@ -66,11 +64,6 @@ export default function ModCenter() {
   const administrator = Boolean(token && payload?.administrator);
   const expireAuthorization = useCallback(() => { ++epoch.current; setToken(""); setPayload(null); void load(""); }, [load]);
   const refreshLibrary = useCallback(() => { void load(token); }, [load, token]);
-  const toggleTheme = () => {
-    const next = theme === "dark" ? "light" : "dark";
-    setTheme(next); document.documentElement.dataset.theme = next; document.documentElement.style.colorScheme = next;
-    try { localStorage.setItem("vllm_hust_theme", next); } catch { /* Storage can be disabled. */ }
-  };
   const login = (event: FormEvent) => { event.preventDefault(); setError(""); void load(password.trim()); };
   const runAction = async () => {
     if (!confirmation || !administrator || pending || busy) return;
@@ -103,24 +96,18 @@ export default function ModCenter() {
   }) || [];
   const confirmedMod = confirmation ? payload?.catalog.find(mod => mod.id === confirmation.id) : undefined;
   return <main className="mod-center app-shell min-h-full app-text" aria-busy={loading || pending}>
-    <header className="app-header sticky top-0 z-10 border-b px-4 py-3">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
-        <Link href="/" className="app-text-secondary inline-flex min-h-10 items-center gap-2 text-sm"><ArrowLeft size={16} />返回工作站</Link>
-        <div className="flex items-center gap-2">
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-10">
+      <SectionHeader category={<><Puzzle size={16}/>推理扩展</>} title="Mod 中心"
+        description="准备扩展制品，核对兼容性，并管理已登记实例的运行状态。">
+        <div className="ws-module-actions">
+          <a href={MOD_CATALOG_SOURCE} target="_blank" rel="noreferrer" className="app-text-secondary inline-flex items-center gap-2 text-sm underline underline-offset-4">官方插件目录<ExternalLink size={14} /></a>
           <span className="app-text-muted text-sm">{administrator ? "管理员模式" : "只读浏览"}</span>
           <button type="button" className="app-control rounded-lg border px-3 py-2 text-sm" onClick={() => {
             if (administrator) { ++epoch.current; setToken(""); setPayload(null); setConfigs({}); setConfirmation(null); setError(""); void load(""); }
             else setLoginOpen(value => !value);
           }} disabled={pending}>{administrator ? "退出管理" : "管理员登录"}</button>
-          <button type="button" className="app-control rounded-lg border p-2.5" onClick={toggleTheme} aria-label={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}>{theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}</button>
         </div>
-      </div>
-    </header>
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-10">
-      <section className="flex flex-wrap items-end justify-between gap-4">
-        <div><p className="app-text-muted mb-3 flex items-center gap-2 text-xs tracking-widest"><Puzzle size={16} /> WORKSTATION EXTENSIONS</p><h1 className="text-3xl font-semibold tracking-tight">Mod 中心</h1><p className="app-text-secondary mt-3 max-w-xl text-sm leading-6">准备扩展制品，核对兼容性，并管理已登记实例的运行状态。</p></div>
-        <a href={MOD_CATALOG_SOURCE} target="_blank" rel="noreferrer" className="app-text-secondary inline-flex items-center gap-2 text-sm underline underline-offset-4">官方插件目录<ExternalLink size={14} /></a>
-      </section>
+      </SectionHeader>
       {loginOpen && !administrator && <form onSubmit={login} className="app-surface rounded-xl border app-border p-4 flex flex-wrap items-end gap-3">
         <label className="app-text-secondary flex-1 text-sm">管理员密码<input type="password" autoComplete="off" value={password} onChange={event => setPassword(event.target.value)} className="app-control mt-2 block w-full rounded-lg border px-3 py-2" /></label>
         <button type="submit" className="app-control rounded-lg border px-4 py-2 text-sm" disabled={loading || !password.trim()}>进入管理员模式</button>

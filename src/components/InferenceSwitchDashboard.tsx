@@ -1,19 +1,14 @@
 "use client";
 import HardwareDetails from "./HardwareDetails";
 
-import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import { useMemo, useState } from "react";
 import {
   Activity,
-  ArrowLeft,
   CheckCircle2,
   CirclePause,
   Gauge,
-  Moon,
-  Puzzle,
   RefreshCw,
   ShieldCheck,
-  Sun,
   Zap,
 } from "lucide-react";
 import {
@@ -72,13 +67,7 @@ function MetricComparison({ metric, autoEnabled }: { metric: SwitchMetric; autoE
 export default function InferenceSwitchDashboard() {
   const [autoEnabled, setAutoEnabled] = useState(true);
   const [phase, setPhase] = useState<Phase>("enabled");
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
   const active = useMemo(() => enabledStrategies(autoEnabled), [autoEnabled]);
-
-  useEffect(() => {
-    const current = document.documentElement.dataset.theme === "light" ? "light" : "dark";
-    setTheme(current);
-  }, []);
 
   const runAutomaticMatch = () => {
     setAutoEnabled(true);
@@ -86,42 +75,19 @@ export default function InferenceSwitchDashboard() {
     phases.forEach((next, index) => window.setTimeout(() => setPhase(next), index * 420));
   };
 
-  const toggleTheme = () => {
-    setTheme(previous => {
-      const next = previous === "dark" ? "light" : "dark";
-      document.documentElement.dataset.theme = next;
-      document.documentElement.style.colorScheme = next;
-      return next;
-    });
-  };
-
   return (
-    <main className="min-h-screen app-bg app-text">
-      <header className="app-header flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-7">
-        <div className="flex min-w-0 items-center gap-3">
-          <Link href="/" className="app-control inline-flex h-9 w-9 items-center justify-center rounded-lg border" aria-label="返回工作站"><ArrowLeft size={16} /></Link>
-          <div className="min-w-0">
-            <p className="truncate font-semibold">GenNova 推理开关</p>
-            <p className="app-text-muted truncate text-xs">vLLM-HUST Workstation</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="hidden rounded-full border border-emerald-400/25 bg-emerald-400/10 px-3 py-1.5 text-xs text-emerald-300 sm:inline-flex sm:items-center sm:gap-2"><i className="h-1.5 w-1.5 rounded-full bg-emerald-400" />实测证据已载入</span>
-          <Link href="/mods" className="app-control inline-flex h-9 items-center gap-2 rounded-lg border px-2.5 text-sm" aria-label="打开 Mod 中心" title="Mod 中心"><Puzzle size={15} /><span className="hidden sm:inline">Mod 中心</span></Link>
-          <button type="button" className="app-control inline-flex h-9 w-9 items-center justify-center rounded-lg border" onClick={toggleTheme} aria-label="切换主题">{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}</button>
-        </div>
-      </header>
-
+    <main className="ws-switch app-bg app-text">
       <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-7 lg:py-8">
         <section className="grid gap-5 lg:grid-cols-[1.4fr_.9fr]">
           <div className="app-surface relative overflow-hidden rounded-3xl border app-border p-6 sm:p-8">
             <div className="absolute right-0 top-0 h-40 w-40 rounded-full bg-indigo-500/10 blur-3xl" />
             <div className="relative">
-              <p className="app-text-muted text-xs font-medium uppercase tracking-[.18em]">当前场景</p>
+              <p className="app-text-muted text-xs font-medium uppercase tracking-[.18em]">GenNova 推理开关 · 历史实测回放</p>
               <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-4xl">{SWITCH_EVIDENCE.title}</h1>
               <p className="app-text-secondary mt-3 text-sm">{SWITCH_EVIDENCE.measuredSeconds / 60} 分钟真实负载对照</p>
               <HardwareDetails><p>{SWITCH_EVIDENCE.hardware}</p></HardwareDetails>
-              <div className="mt-7 flex flex-wrap items-center gap-3">
+              <p className="app-text-muted mt-3 text-xs leading-5">开关用于演示历史策略匹配过程，线上推理服务保持原配置。</p>
+              <div className="mt-5 flex flex-wrap items-center gap-3">
                 <button type="button" role="switch" aria-checked={autoEnabled} onClick={() => { setAutoEnabled(value => !value); setPhase(autoEnabled ? "observing" : "enabled"); }} className={`inline-flex items-center gap-3 rounded-xl border px-4 py-3 text-sm font-medium transition ${autoEnabled ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200" : "app-control"}`}>
                   <span className={`relative h-5 w-9 rounded-full ${autoEnabled ? "bg-emerald-400" : "bg-slate-600"}`}><i className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition ${autoEnabled ? "left-[18px]" : "left-0.5"}`} /></span>
                   自动优化{autoEnabled ? "已开启" : "已暂停"}
@@ -132,7 +98,7 @@ export default function InferenceSwitchDashboard() {
           </div>
 
           <div className="app-surface rounded-3xl border app-border p-6">
-            <div className="flex items-center justify-between gap-3"><div><p className="app-text-muted text-xs">当前状态</p><p className="mt-2 text-xl font-semibold">{autoEnabled ? "优化组合已自动启用" : "Native 基线运行"}</p></div><ShieldCheck className={autoEnabled ? "text-emerald-300" : "app-text-muted"} size={28} /></div>
+            <div className="flex items-center justify-between gap-3"><div><p className="app-text-muted text-xs">演示状态</p><p className="mt-2 text-xl font-semibold">{autoEnabled ? "优化组合已自动启用" : "Native 基线运行"}</p></div><ShieldCheck className={autoEnabled ? "text-emerald-300" : "app-text-muted"} size={28} /></div>
             <div className="mt-5 space-y-3">
               {Object.entries(phaseCopy).map(([key, label]) => {
                 const order = ["observing", "matching", "verifying", "enabled"];
@@ -164,7 +130,7 @@ export default function InferenceSwitchDashboard() {
           </div>
 
           <aside className="space-y-4">
-            <div className="app-surface rounded-3xl border app-border p-5"><div className="flex items-center gap-3"><Gauge size={19} className="text-indigo-300" /><p className="font-semibold">当前运行组合</p></div><div className="mt-4 flex flex-wrap gap-2">{active.length ? active.map(strategy => <span key={strategy.id} className="rounded-full border border-indigo-400/30 bg-indigo-400/10 px-3 py-1.5 text-xs text-indigo-200">{strategy.name}</span>) : <span className="app-text-muted text-sm">Native 基线</span>}</div></div>
+            <div className="app-surface rounded-3xl border app-border p-5"><div className="flex items-center gap-3"><Gauge size={19} className="text-indigo-300" /><p className="font-semibold">场景策略组合</p></div><div className="mt-4 flex flex-wrap gap-2">{active.length ? active.map(strategy => <span key={strategy.id} className="rounded-full border border-indigo-400/30 bg-indigo-400/10 px-3 py-1.5 text-xs text-indigo-200">{strategy.name}</span>) : <span className="app-text-muted text-sm">Native 基线</span>}</div></div>
             <div className="app-surface rounded-3xl border app-border p-5"><div className="flex items-center gap-3"><Activity size={19} className="text-emerald-300" /><p className="font-semibold">证据完整性</p></div><dl className="app-text-secondary mt-4 space-y-3 text-sm"><div className="flex justify-between gap-3"><dt>采样日期</dt><dd>{SWITCH_EVIDENCE.sampledAt}</dd></div><div className="flex justify-between gap-3"><dt>基线 run</dt><dd className="font-mono text-xs">{SWITCH_EVIDENCE.baselineRunId.slice(0, 10)}</dd></div><div className="flex justify-between gap-3"><dt>优化 run</dt><dd className="font-mono text-xs">{SWITCH_EVIDENCE.optimizedRunId.slice(0, 10)}</dd></div></dl></div>
           </aside>
         </section>

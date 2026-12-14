@@ -30,19 +30,19 @@
 
 :root,
 [data-theme="dark"] {
-  --app-bg: #141819;
-  --app-bg-soft: #181d1e;
-  --surface: #1b2123;
-  --surface-raised: #222a2c;
-  --surface-muted: #171d1f;
-  --control: #222a2c;
-  --control-hover: #2c3638;
-  --control-disabled: #111827;
-  --border: #353f42;
-  --border-strong: #64748b;
+  --app-bg: #090f1d;
+  --app-bg-soft: #0c1526;
+  --surface: #0e192c;
+  --surface-raised: #132139;
+  --surface-muted: #0b1526;
+  --control: #182840;
+  --control-hover: #20344f;
+  --control-disabled: #18263b;
+  --border: #23354e;
+  --border-strong: #364c68;
   --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
+  --text-muted: #9baec9;
   --text-subtle: #7b8ba3;
   --tooltip-bg: #172033;
   --shadow: rgba(0, 0, 0, 0.42);
@@ -61,7 +61,7 @@
 }
 
 [data-theme="light"] {
-  --app-bg: #f5f7f6;
+  --app-bg: #f4f7fb;
   --app-bg-soft: #fafbf9;
   --surface: #ffffff;
   --surface-raised: #f8fafc;
@@ -145,21 +145,7 @@ html {
   border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
 }
 
-/* A quiet reading surface, while monitoring cards retain their dense layout. */
-.workspace-welcome {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-.workspace-composer {
-  background: var(--surface);
-  border-color: var(--border);
-  box-shadow: 0 8px 30px -22px var(--shadow);
-}
-.workspace-composer:focus-within {
-  border-color: var(--focus);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 12%, transparent);
-}
+.workspace-welcome { min-width: 0; overflow-x: clip; }
 .workspace-composer textarea { color: var(--text-primary); }
 .workspace-composer textarea:focus-visible { outline: none !important; }
 .workspace-composer textarea::placeholder { color: var(--text-muted); opacity: 1; }
@@ -185,9 +171,13 @@ html {
   .workspace-copy { opacity: 0; }
   .group:hover .workspace-copy, .workspace-copy:focus-visible { opacity: 1; }
 }
-@media (max-width: 639px) {
+@media (max-width: 365px) {
   .workspace-header-actions { width: 100%; justify-content: flex-end; }
+}
+@media (max-width: 950px) {
   .workspace-model { order: -1; flex: 1; max-width: none; }
+}
+@media (max-width: 639px) {
   .answer-markdown table { min-width: 32rem; }
 }
 

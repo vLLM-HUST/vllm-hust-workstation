@@ -2,7 +2,7 @@
 import HardwareDetails from "./HardwareDetails";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Download, LoaderCircle, X } from "lucide-react";
+import { Boxes, Download, LoaderCircle, Search, X } from "lucide-react";
 import clsx from "clsx";
 import { useDialogFocus } from "@/components/useDialogFocus";
 import type { ModelHubCatalog, ModelHubModel } from "@/types";
@@ -19,6 +19,8 @@ export default function ModelHubModal({
   onClose,
 }: ModelHubModalProps) {
   const dialogRef = useDialogFocus(open, onClose);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
   const [catalog, setCatalog] = useState<ModelHubModel[]>([]);
   const [payload, setPayload] = useState<ModelHubCatalog | null>(null);
   const [adminToken, setAdminToken] = useState("");
@@ -58,6 +60,7 @@ export default function ModelHubModal({
   useEffect(() => {
     if (!open) {
       ++epoch.current;
+      setQuery(""); setFilter("all");
       setAdminToken(""); setTokenInput(""); setShowLogin(false); setPayload(null); setCatalog([]);
       return;
     }
@@ -111,13 +114,20 @@ export default function ModelHubModal({
     return null;
   }
 
+  const needle = query.trim().toLowerCase();
+  const visibleModels = catalog.filter(item => {
+    if (filter === "installed" && !item.installed) return false;
+    if (filter === "downloading" && item.download?.status !== "downloading") return false;
+    return [item.name, item.id, item.repoId, item.params, ...item.tags].join(" ").toLowerCase().includes(needle);
+  });
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-6">
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="模型库" tabIndex={-1} className="w-full max-w-6xl max-h-[88vh] overflow-hidden rounded-3xl border border-white/10 bg-slate-950 shadow-2xl shadow-black/40 flex flex-col">
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-6">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="模型库" tabIndex={-1} className="ws-model-hub app-surface w-full max-w-6xl max-h-[92dvh] overflow-hidden rounded-2xl border app-border shadow-2xl shadow-black/40 flex flex-col">
         <div className="px-6 py-5 border-b border-white/10 flex items-center justify-between">
           <div>
-            <h2 className="text-white text-xl font-semibold">模型库</h2>
-            <p className="app-text-muted text-sm mt-1">浏览模型与权重状态 · 下载不等于部署，不会切换当前推理服务</p>
+            <h2 className="app-text flex items-center gap-2 text-xl font-semibold"><Boxes size={20}/>模型库</h2>
+            <p className="app-text-muted text-sm mt-1">浏览模型与权重状态。下载不会部署模型或切换推理服务。</p>
           </div>
           <button
             type="button"
@@ -159,10 +169,25 @@ export default function ModelHubModal({
             {payload?.storage.freeBytes !== undefined && <p>可用空间：{(payload.storage.freeBytes / 1024 ** 3).toFixed(1)} GiB</p>}
             </HardwareDetails>
           </div>}
-          <p className="app-text-muted text-xs">权重下载由管理员管理；模型上线、切换和回滚由平台运维执行。</p>
+          <p className="app-text-muted text-xs">管理员负责下载权重，平台运维负责模型上线、切换和回滚。</p>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-6">
+        <div className="flex-1 overflow-y-auto px-6 py-5">
+          {catalog.length > 0 && <div className="ws-filter">
+            <label><Search size={16}/>
+              <input type="search" aria-label="搜索模型" placeholder="搜索模型、仓库或标签" value={query}
+                onChange={event => setQuery(event.target.value)}/>
+            </label>
+            <select value={filter} aria-label="筛选权重状态" onChange={event => setFilter(event.target.value)}>
+              <option value="all">全部状态</option>
+              <option value="installed">权重就绪</option>
+              <option value="downloading">下载中</option>
+            </select>
+            <span role="status">{visibleModels.length} / {catalog.length} 个模型</span>
+          </div>}
+          {catalog.length > 0 && !visibleModels.length && <p className="app-text-muted py-6 text-center text-sm">没有匹配的模型
+            <button type="button" onClick={()=>{setFilter("all");setQuery("")}} className="ml-3 underline">重置筛选</button>
+          </p>}
           {loading && catalog.length === 0 && (
             <div className="text-white/40 text-sm">正在加载模型库…</div>
           )}
@@ -180,8 +205,8 @@ export default function ModelHubModal({
           {!loading && !error && catalog.length === 0 && (
             <p className="app-text-muted rounded-xl border app-border p-6 text-sm" role="status">模型目录为空，请刷新列表或检查目录配置。</p>
           )}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            {catalog.map((item) => {
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {visibleModels.map((item) => {
               const download = item.download;
               const isCurrent = item.id === currentModel || item.repoId === currentModel;
               const isDownloading = download?.status === "downloading";
@@ -192,8 +217,8 @@ export default function ModelHubModal({
                 <article
                   key={item.id}
                   className={clsx(
-                    "rounded-2xl border bg-white/[0.03] p-5",
-                    isCurrent ? "border-sky-400/35" : "border-white/10"
+                    "app-card rounded-xl p-4",
+                    isCurrent ? "ws-current-model" : "app-border"
                   )}
                 >
                   <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:gap-4">

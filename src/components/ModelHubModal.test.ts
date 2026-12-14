@@ -26,7 +26,7 @@ function button(text: string) {
 }
 async function login(token = "fixture-token") {
   await act(async () => button("管理员登录").click());
-  const input = host.querySelector("input")!;
+  const input = host.querySelector<HTMLInputElement>('input[type="password"]')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, token);
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -63,18 +63,46 @@ it("public users only browse and never see private storage or fake activation", 
 it("rejects invalid login, keeps token masked and clears it on close", async () => {
   await render(); await login("wrong");
   expect(host.textContent).toContain("管理员令牌无效");
-  expect(host.querySelector("input")?.type).toBe("password");
+  expect(host.querySelector('input[type="password"]')).not.toBeNull();
   expect(host.textContent).not.toContain("/private/");
   await render(false); await render(); await login();
   expect(host.textContent).not.toContain("/private/test/models");
   const storage = [...host.querySelectorAll("details")].find(node => node.querySelector("summary")?.textContent === "存储信息")!;
   await act(async () => { storage.open = true; storage.dispatchEvent(new Event("toggle")); });
   expect(host.textContent).toContain("/private/test/models");
-  expect(host.querySelector("input")).toBeNull();
+  // The catalog search stays visible. Only the credential field must disappear.
+  expect(host.querySelector('input[type="password"]')).toBeNull();
+  expect(Array.from(host.querySelectorAll("input"), field => [field.type,field.value])).toEqual([["search",""]]);
   await render(false); await render();
   expect(host.textContent).not.toContain("/private/");
   expect(host.textContent).toContain("只读浏览");
   expect(window.localStorage.getItem("fixture-token")).toBeNull();
+});
+it("filters the catalog locally, preserves read-only access and resets when closed", async () => {
+  await render();
+  const search = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+  const filter = host.querySelector<HTMLSelectElement>('select[aria-label="筛选权重状态"]')!;
+  const calls = fetchMock.mock.calls.length;
+  const type = async (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(search,value);
+    search.dispatchEvent(new Event("input", {bubbles:true}));
+  });
+  await type("other-model");
+  expect(host.querySelector("article")).toBeNull();
+  await type("TEST/FIXTURE");
+  expect(host.querySelector("article")?.textContent).toContain("Fixture model");
+  await act(async () => {
+    filter.value = "installed";
+    filter.dispatchEvent(new Event("change", {bubbles:true}));
+  });
+  expect(host.querySelector("article")).toBeNull();
+  await act(async () => button("重置筛选").click());
+  expect(host.querySelector("article")).not.toBeNull();
+  expect(fetchMock).toHaveBeenCalledTimes(calls);
+  await type("unknown");
+  await render(false); await render();
+  expect(host.querySelector<HTMLInputElement>('input[type="search"]')?.value).toBe("");
+  expect(host.textContent).toContain("只读浏览");
 });
 it("admin download and cancel buttons send authenticated requests and refresh progress", async () => {
   await render(); await login();
