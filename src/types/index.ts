@@ -4,6 +4,7 @@ export interface Message {
   content: string;
   timestamp: number;
   files?: import("@/lib/attachments").Attachment[];
+  // Read-only metadata for replies saved by the former two-model chat UI.
   comparison?: string;
   chosen?: boolean;
   helpful?: boolean;

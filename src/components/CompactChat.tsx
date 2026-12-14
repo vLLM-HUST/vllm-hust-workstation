@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useDialogFocus } from "./useDialogFocus";
 import { estimateTokens, inputSize } from "@/lib/chatProfile";
-import { selectedPath, memoText } from "@/lib/comparison";
+import { selectedPath, memoText } from "@/lib/chatTurns";
 import { plainText } from "@/lib/attachments";
 import type { Message } from "@/types";
 
@@ -48,7 +48,7 @@ export function CompactChat({messages,model,budget,context,apply,close}:{
   return <div className="desk-veil">
     <section ref={ref} className="desk-dialog" tabIndex={-1} role="dialog" aria-label="压缩上下文" aria-modal="true">
       <div className="desk-row"><h2>压缩上下文</h2><button className="desk-btn" onClick={close} aria-label="关闭"><X size={18}/></button></div>
-      <p className="desk-hint">保留原对话。{tail.length?"最近一轮保留原文，较早的内容":"当前对话"}用可编辑摘要替代。生成时只将选中路径的文字和文本附件发送给当前模型，不发送图片。</p>
+      <p className="desk-hint">保留原对话。{tail.length?"最近一轮保留原文，较早的内容":"当前对话"}用可编辑摘要替代。生成时只将对话上下文中的文字和文本附件发送给当前模型，不发送图片。</p>
       <div className="desk-row"><button className="desk-btn" disabled={busy||!model||!before} onClick={summarize}>{busy?"生成中…":"生成摘要"}</button>
         <span className="desk-hint">约 {before} → {after} tokens</span></div>
       <textarea className="desk-summary" value={summary} disabled={busy} onChange={e=>setSummary(e.target.value)}
