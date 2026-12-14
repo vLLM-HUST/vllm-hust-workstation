@@ -1,0 +1,55 @@
+# Workstation 专用 GenNova-D 路由
+
+本目录供 9470 的独立 Workstation 服务使用。Web 应用和专用路由分别构建，发布时一起归档。现有的 GenNova-D 服务、模型进程和其他站点无需重建。
+
+## 构建
+
+按仓库说明检出锁定的子模块并构建 Next.js standalone。以下命令从仓库根目录执行。构建机需安装 Git、Python 3.10+，并提供与线上兼容的 sage-control-plane 0.8.0.0 源码。将 `CONTROL_PLANE_SRC` 指向其包含 `sage_control_plane` 的目录，`RELEASE` 指向本次独立发布目录。
+
+```sh
+set -eu
+umask 077
+mkdir -p "$RELEASE"
+bridge=deploy/workstation-bridge
+python3 "$bridge/prepare.py" "$CONTROL_PLANE_SRC/sage_control_plane/codex_router.py" "$RELEASE/router"
+cp "$bridge/serve.py" "$bridge/routes.example.json" "$RELEASE/"
+python3 -m unittest discover -s scripts/tests -p test_workstation_bridge.py
+```
+
+构建器只读上游文件。它先校验上游 SHA-256，再将差异应用到单独的副本，并校验结果。已有目标、来源或结果不匹配都会终止构建。升级控制面时应同步评审补丁和输入输出哈希。不要对已有的线上目录执行构建。
+
+## 运行
+
+- Web 服务仍使用已有的私有 env 文件、密钥文件、状态目录及 127.0.0.1:3001。服务端设置如下。已采用相同本地入口和统一路由模式的旧部署会自动识别专用路由。其他部署可显式设置 `WORKSTATION_BRIDGE_TEXT_DEFAULT=0`，保留常规路由策略。
+- 只在专用路由进程中使用站点已有的密钥、路由和流量统计文件。保留 `SAGE_ROUTER_KEY_CONFIG`、`SAGE_ROUTER_ROUTES_CONFIG`、`SAGE_ROUTER_TRAFFIC_DB`、`SAGE_ROUTER_TRAFFIC_SNAPSHOT` 四个绝对路径。首次配置时可参考 `routes.example.json`。种子定义别名、顺序和并发上界，实际模型及额度由实时目录决定。切勿将密钥、原始请求、数据库或私有环境文件加入发布包。
+
+```dotenv
+WORKSTATION_UNIFIED_ROUTER_MODE=true
+VLLM_HUST_BASE_URL=http://127.0.0.1:18186
+WORKSTATION_BRIDGE_TEXT_DEFAULT=1
+WORKSTATION_DEFAULT_MAX_TOKENS=16384
+WORKSTATION_IMPLICIT_THINKING_MODELS=Qwen/Qwen3.5-35B-A3B
+WORKSTATION_READ_ONLY=true
+WORKSTATION_LOCAL_BACKEND_CONTROL_ENABLED=false
+WORKSTATION_AUTO_START_GATEWAY=false
+WORKSTATION_AUTO_HEAL_GATEWAY=false
+WORKSTATION_ENFORCE_BOOTSTRAP_MODEL_ON_START=false
+WORKSTATION_INTERACTIVE_MODEL_MENU=false
+```
+
+已有容器可将新生成的 router 目录挂到原路由模块挂载点，保留原启动命令。独立部署可用以下命令在已有的路由虚拟环境内启动，需已安装 uvicorn、FastAPI、httpx 和上述控制面依赖。使用独立容器的就绪探针时设置 `WORKSTATION_ROUTER_STARTED_FILE=/tmp/started`，每个新容器必须有自己的空临时目录。探针同时检查标志文件及监听端口。
+
+```sh
+export PYTHONPATH="$CONTROL_PLANE_SRC"
+export SAGE_LLM_REQUEST_TIMEOUT_SECONDS=-1
+export NO_PROXY=127.0.0.1,localhost
+exec python "$RELEASE/serve.py" "$RELEASE/router"
+```
+
+## 验收和回退
+
+每 15 秒从回环地址 `http://127.0.0.1:18187/workstation/v1/models` 重新读取就绪模型。空结果立即清空，探测失败最多沿用 45 秒前的快照。模型切换仅影响新请求。Qwen4 支持手动启用思考，其余模型只转发文本。上游缺失或返回矛盾的模型 ID 时，界面只标记用户选择，不能把模型自述当作路由证明。
+
+上下文至多 32768，生成至多 16384，按已发布的模型和项目限额取小。部署前确认引擎或计量网关会按实际分词后的剩余上下文限制生成。网关对 UTF-8 字节数的估算只用于统计。生成请求不设读取时限，目录探测仍有超时。
+
+先用隔离的端口与测试凭据验收 `/api/models`、`/api/versions`、模型切换、显式小预算及流式终态。确认无活动请求后再交接端口。保留旧 Web 与路由发布目录，异常时将两者挂载恢复到同一旧版本，沿用原配置与存储。

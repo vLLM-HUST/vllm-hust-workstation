@@ -1,3 +1,5 @@
+import { plainTextRoute, usesWorkstationBridge } from "./liveChatModel";
+
 /** One budget policy for both ordinary browser requests and explicit API calls. */
 export const DEFAULT_OUTPUT_BUDGET = 32768;
 
@@ -12,7 +14,7 @@ export function resolveOutputBudget(body: Record<string, unknown>, configured = 
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
     throw new Error(explicit === undefined ? "服务生成预算配置无效" : "生成预算必须为正整数");
   }
-  return value;
+  return usesWorkstationBridge() ? Math.min(value, 16384) : value;
 }
 
 export function buildResponsesRequest(body: Record<string, unknown>, messages: unknown[]) {
@@ -22,18 +24,24 @@ export function buildResponsesRequest(body: Record<string, unknown>, messages: u
   if (body.enable_thinking !== undefined && typeof body.enable_thinking !== "boolean") {
     throw new Error("enable_thinking 必须为布尔值");
   }
+  const textOnly = plainTextRoute(body.model);
+  const budget = resolveOutputBudget(body);
   const options = { ...body };
   for (const key of ["messages", "max_tokens", "web_search", "enable_thinking"]) delete options[key];
+  if (textOnly) {
+    for (const key of ["tools", "tool_choice", "parallel_tool_calls", "previous_response_id",
+      "reasoning", "reasoning_effort", "thinking_token_budget", "max_completion_tokens"]) delete options[key];
+  }
   return {
     ...options,
     model: body.model,
     input: messages,
     stream: body.stream !== false,
-    max_output_tokens: resolveOutputBudget(body),
+    max_output_tokens: budget,
     chat_template_kwargs: {
-      ...(typeof body.chat_template_kwargs === "object" && body.chat_template_kwargs !== null
+      ...(!textOnly && typeof body.chat_template_kwargs === "object" && body.chat_template_kwargs !== null
         ? body.chat_template_kwargs : {}),
-      enable_thinking: body.enable_thinking !== false,
+      enable_thinking: !textOnly && body.enable_thinking === true,
     },
   };
 }

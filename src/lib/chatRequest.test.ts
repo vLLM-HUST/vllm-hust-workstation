@@ -5,6 +5,29 @@ import { readFileSync } from "node:fs";
 afterEach(() => vi.unstubAllEnvs());
 
 describe("generation budget and thinking wire contract", () => {
+  it("recognizes an existing 9470 deployment and caps legacy 32K output settings", () => {
+    vi.stubEnv("WORKSTATION_UNIFIED_ROUTER_MODE", "true");
+    vi.stubEnv("VLLM_HUST_BASE_URL", "http://127.0.0.1:18186/");
+    vi.stubEnv("WORKSTATION_DEFAULT_MAX_TOKENS", "32768");
+    const model = "qwen4-35b-a3b";
+    expect(buildResponsesRequest({ model }, [])).toMatchObject({
+      max_output_tokens: 16384, chat_template_kwargs: { enable_thinking: false },
+    });
+    expect(buildResponsesRequest({ model, enable_thinking: true, max_tokens: 64 }, [])).toMatchObject({
+      max_output_tokens: 64, chat_template_kwargs: { enable_thinking: true },
+    });
+    vi.stubEnv("WORKSTATION_BRIDGE_TEXT_DEFAULT", "0");
+    expect(resolveOutputBudget({})).toBe(32768);
+  });
+  it.each(["Sage-A1.5", "Intern-S2-Preview", "DeepSeek-V4.1-Flash-1017-W8A8", "new-model"])(
+    "allows long plain text replies without forwarding unsupported options to %s", model => {
+      vi.stubEnv("WORKSTATION_BRIDGE_TEXT_DEFAULT", "1");
+      const req = buildResponsesRequest({ model, enable_thinking: true, tools: [{}],
+        previous_response_id: "old", max_output_tokens: 65536, chat_template_kwargs: { flag: true } }, []);
+      expect(req).toEqual({ model, stream: true, input: [], max_output_tokens: 16384,
+        chat_template_kwargs: { enable_thinking: false } });
+      expect(buildResponsesRequest({ model, max_tokens: 4096 }, []).max_output_tokens).toBe(4096);
+    });
   it("keeps the shipped deployment template aligned with the server fallback", () => {
     const template = readFileSync(new URL('../../.env.example',import.meta.url),'utf8');
     const budget = template.match(/^WORKSTATION_DEFAULT_MAX_TOKENS=(\d+)$/m)![1];

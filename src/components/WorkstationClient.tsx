@@ -132,7 +132,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
   const [metrics, setMetrics] = useState<MetricsSnapshot | null>(null);
   const [metricsHistory, setMetricsHistory] = useState<HistoryPoint[]>([]);
   const [webSearch, setWebSearch] = useState(false);
-  const [thinkingEnabled, setThinkingEnabled] = useState(true);
+  const [thinkingEnabled, setThinkingEnabled] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [processSteps, setProcessSteps] = useState<ProcessStep[]>([]);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);

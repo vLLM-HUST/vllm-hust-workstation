@@ -1,0 +1,43 @@
+{
+  "models": [
+    {
+      "id": "qwen4-35b-a3b",
+      "backend_id": "gnd-ride-qwen4-9470",
+      "display_name": "Qwen4-35B-A3B (GenNova)",
+      "backend_url": "http://127.0.0.1:18187/workstation",
+      "backend_model": "qwen4-35b-a3b",
+      "aliases": [
+        "Qwen/Qwen4-35B-A3B"
+      ],
+      "max_context_tokens": 8192,
+      "max_active_requests": 1,
+      "hardware": "9470 · Ascend 910B2"
+    },
+    {
+      "id": "Sage-A1.5",
+      "backend_id": "gnd-Sage-A1.5",
+      "display_name": "Sage-A1.5 (GenNova-D)",
+      "backend_url": "http://127.0.0.1:18187/workstation",
+      "backend_model": "Sage-A1.5",
+      "aliases": [
+        "InternScience/Sage-A1.5"
+      ],
+      "max_context_tokens": 8192,
+      "max_active_requests": 16,
+      "hardware": "9470 · Ascend 910B2"
+    },
+    {
+      "id": "Qwen3.5-35B-A3B",
+      "backend_id": "gnd-Qwen3.5-35B-A3B",
+      "display_name": "Qwen3.5-35B-A3B (GenNova-D)",
+      "backend_url": "http://127.0.0.1:18187/workstation",
+      "backend_model": "Qwen3.5-35B-A3B",
+      "aliases": [
+        "Qwen/Qwen3.5-35B-A3B"
+      ],
+      "max_context_tokens": 8192,
+      "max_active_requests": 8,
+      "hardware": "9470 · Ascend 910B2"
+    }
+  ]
+}

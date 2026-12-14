@@ -13,6 +13,12 @@ function render(message: Partial<Message>, loading = false, thinkingEnabled = tr
 }
 
 describe("final answer presentation",()=>{
+  it("distinguishes the selected model from a confirmed or conflicting response", () => {
+    const reply = { content: "ok", modelId: "requested" };
+    expect(render(reply)).toContain("已选 requested");
+    expect(render({ ...reply, actualModel: "actual" })).toContain("actual（与所选模型不符）");
+    expect(render({ ...reply, actualModel: "requested" })).not.toContain("与所选模型不符");
+  });
   it("offers formula checks for complete answers and gives feedback only when requested", () => {
     expect(render({ content: "历史回答" })).toContain("检查公式");
     expect(render({ content: "部分正文", completionStatus: "truncated" })).not.toContain("检查公式");

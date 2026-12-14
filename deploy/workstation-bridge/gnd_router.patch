@@ -1,0 +1,92 @@
+--- a/gnd_router.py
++++ b/gnd_router.py
+@@ -104,6 +104,7 @@
+     backend_model: str
+     aliases: tuple[str, ...] = ()
+     max_context_tokens: int = 131072
++    max_output_tokens: int = 512
+     max_active_requests: int = ENGINE_MAX_SEQUENCES
+ 
+ 
+@@ -1033,6 +1034,24 @@
+     traffic_db.commit()
+ 
+ 
++
++from ws_discovery import Discovery
++
++
++def publish_ready(routes):
++    global CANONICAL_ROUTE_OBJECTS, MODEL_ROUTES, CANONICAL_MODELS, LISTED_MODELS
++    # Replace entire collections without an await. Existing requests keep their
++    # immutable ModelRoute object until the response stream terminates.
++    lookup = {name: r for r in routes for name in (r.public_name, *r.aliases)}
++    ids = [r.public_name for r in routes]
++    MODEL_ROUTES, CANONICAL_MODELS, CANONICAL_ROUTE_OBJECTS, LISTED_MODELS = lookup, ids, routes, ids
++
++
++if AUTO_ROUTES or EMBEDDING_ROUTES or RERANK_ROUTES or PUBLIC_HOST_MODELS:
++    raise ValueError("Discovery requires the dedicated Workstation chat router")
++discovery = Discovery(CANONICAL_ROUTE_OBJECTS, publish_ready)
++poll_task = None
++
+ @app.on_event("startup")
+ async def startup() -> None:
+     global client, snapshot_publisher
+@@ -1045,9 +1064,18 @@
+     )
+ 
+ 
++    global poll_task
++    await discovery.refresh(client)
++    poll_task = asyncio.create_task(discovery.poll(client))
++
++
+ @app.on_event("shutdown")
+ async def shutdown() -> None:
+-    global snapshot_publisher
++    global snapshot_publisher, poll_task
++    if poll_task is not None:
++        poll_task.cancel()
++        await asyncio.gather(poll_task, return_exceptions=True)
++        poll_task = None
+     if client is not None:
+         await client.aclose()
+     if snapshot_publisher is not None:
+@@ -1330,7 +1358,12 @@
+             {
+                 "object": "list",
+                 "data": [
+-                    {"id": model, "object": "model", "owned_by": "vllm-hust"}
++                    {"id": model, "object": "model", "owned_by": "vllm-hust",
++                     "max_model_len": MODEL_ROUTES[model].max_context_tokens,
++                     "max_output_tokens": MODEL_ROUTES[model].max_output_tokens,
++                     "supports_thinking": model == "qwen4-35b-a3b",
++                     "supports_vision": False,
++                     "max_active_requests": MODEL_ROUTES[model].max_active_requests}
+                     for model in LISTED_MODELS
+                     if host_models is None or model in host_models
+                 ],
+@@ -1468,6 +1501,9 @@
+             trace_id,
+         )
+ 
++    if physical_route is not None and route in {"/v1/responses", "/v1/chat/completions"}:
++        from model_context import mark_model
++        mark_model(payload,physical_route.public_name)
+     estimated_input_tokens = estimate_request_tokens(payload)
+     if auto_route is not None:
+         try:
+@@ -1497,6 +1533,12 @@
+             return error(400, str(exc), trace_id)
+     else:
+         assert physical_route is not None
++        # The engine (or authenticated DS gateway) clamps to the remaining
++        # window using the actual rendered prompt. UTF-8 estimates are telemetry
++        # only; rejecting or truncating here would lose valid compressed text.
++        limit = min(physical_route.max_output_tokens, 16384, physical_route.max_context_tokens)
++        key = "max_output_tokens" if route == "/v1/responses" else "max_tokens"
++        payload[key] = min(requested_output_tokens(payload), limit)
+         ranked_routes = [physical_route]
+         routing_reason = "explicit"
+ 
