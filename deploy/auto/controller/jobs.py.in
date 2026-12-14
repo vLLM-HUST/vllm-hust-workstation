@@ -1,0 +1,68 @@
+import subprocess as sp, json, sys, time, os, re, pathlib, fcntl
+from pathlib import Path
+os.chdir("@CONTROLLER_DIR@")
+os.umask(0o077)
+os.environ.update(KUBECONFIG="@KUBECONFIG@")
+root="@SITE_ROOT@"
+auto=root+"/ws-auto"
+template=json.load(open("template.json"))
+image=template["containers"][0]["image"]
+node=template["nodeSelector"]
+slots=(3017,3018,3019)
+def k(*args,timeout=45,check=True):
+    result=sp.run(["/usr/bin/kubectl","-n","@NAMESPACE@","--request-timeout="+str(timeout)+"s",*args],capture_output=True,text=True,timeout=timeout+8)
+    if result.returncode and check:raise RuntimeError("kubectl "+args[0]+": "+(result.stderr or result.stdout)[-320:])
+    return result.stdout.strip()
+def submit(obj):
+    proc=sp.run(["/usr/bin/kubectl","-n","@NAMESPACE@","create","-f","-"],input=json.dumps(obj),capture_output=True,text=True,timeout=45)
+    if proc.returncode:raise RuntimeError(proc.stderr[-380:])
+def log(*items): print(time.strftime("%FT%T"),*items,flush=True)
+def check(ok,msg):
+    if not ok:raise RuntimeError(msg)
+def path(port):
+    check(port in slots,"invalid slot")
+    return auto+"/slot"+str(port)
+def common(mounts,cmd,host=False):
+    return dict(nodeSelector=node,hostNetwork=host,dnsPolicy="Default" if host else "ClusterFirst",
+        automountServiceAccountToken=False,enableServiceLinks=False,
+        volumes=[dict(name="dir"+str(i),hostPath=dict(path=x[0],type="Directory")) for i,x in enumerate(mounts)],
+        containers=[dict(name="run",image=image,imagePullPolicy="IfNotPresent",command=cmd,
+        volumeMounts=[dict(name="dir"+str(i),mountPath=x[1],readOnly=x[2]) for i,x in enumerate(mounts)],
+        securityContext={"allowPrivilegeEscalation":False,"capabilities":{"drop":["ALL"]}},
+        resources={"requests":{"cpu":"500m","memory":"1Gi"},"limits":{"cpu":"4","memory":"8Gi"}})])
+def labels(name):
+    return {"app":name,"workstation-managed":"ws-auto"}
+def job(phase,port,sha,prior=None):
+    name="ws-auto-"+phase+"-"+str(port)
+    log(phase,port,sha)
+    work=path(port)
+    tools=root+"/app/workstation/tools"
+    src=root+"/app/gennova-business/ws-rc13/src"
+    if phase=="assets":
+        spec=common([(work,"/candidate",False),(auto+"/tools","/ops",True),(path(prior)+"/standalone","/prior",True)],["python3","-B","/ops/assets.py"])
+    elif phase=="fixture":
+        spec=common([(work,"/candidate",True),(auto+"/tools","/ops",True),(tools,"/tools",True),
+            (src,"/src",True),(root+"/app/workstation/router/.venv","/venv",True)],
+            ["/venv/bin/python","-B","/ops/verify.py","fixture"])
+    else:
+        mounts=[(work,"/work",False),(auto+"/tools","/ops",True),(tools+"/node-v20.19.6-linux-arm64","/node",True)]
+        if phase=="compile":mounts.append((src,"/src",True))
+        spec=common(mounts,["/bin/bash","/ops/"+phase+".sh",sha,str(port)],phase=="fetch")
+    deadline={"fetch":780,"compile":960,"fixture":150,"assets":120}[phase]
+    spec.update(restartPolicy="Never",activeDeadlineSeconds=deadline,terminationGracePeriodSeconds=8)
+    submit(dict(apiVersion="v1",kind="Pod",metadata=dict(name=name,labels=labels(name)),spec=spec))
+    try:
+        end=time.monotonic()+deadline+35
+        while time.monotonic()<end:
+            p=k("get","pod",name,"-o","jsonpath={.status.phase}")
+            if p in ("Succeeded","Failed"):
+                logs=k("logs",name,"--tail=40",check=False)
+                if p=="Failed":
+                    raise RuntimeError(phase+" failed "+logs[-450:])
+                if phase=="fixture":check("PASS" in logs,"missing fixture verdict")
+                log(phase,"ok")
+                return
+            time.sleep(4)
+        raise RuntimeError("build timeout")
+    finally:
+        k("delete","pod",name,"--wait=true","--timeout=30s",check=False)

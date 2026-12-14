@@ -1,0 +1,91 @@
+"""Offline publisher tests. No credentials, network or Kubernetes required."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parents[2] / "deploy/auto"
+render = runpy.run_path(str(HERE / "render.py"))["render"]
+seed = runpy.run_path(str(HERE / "seed.py"))["seed"]
+
+
+class AutoPublishTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.destination = Path(tmp.name) / "bundle"
+        self.site = json.loads((HERE / "site.example.json").read_bytes())
+
+    def test_render(self):
+        render(self.site, self.destination)
+        c = self.destination / "controller"
+        w = self.destination / "worker"
+        self.assertEqual((c / "probe.py").read_bytes(), (w / "control/probe.py").read_bytes())
+        spec = json.loads((c / "template.json").read_bytes())
+        self.assertFalse(spec["automountServiceAccountToken"])
+        self.assertEqual(spec["containers"][0]["image"], self.site["IMAGE"])
+        self.assertEqual(spec["nodeSelector"]["kubernetes.io/hostname"], self.site["NODE"])
+        self.assertEqual(spec["volumes"][0]["hostPath"]["path"],
+                         self.site["SITE_ROOT"] + "/ws-auto/slot3017/standalone")
+        self.assertIn("OnUnitInactiveSec=3min", (c / "workstation-main-9470.timer").read_text())
+        self.assertFalse((w / "control/enabled").exists())
+        self.assertFalse((w / "control/state.json").exists())
+        for p in w.glob("tools/*.sh"):
+            if os.name == "posix" and shutil.which("bash"):
+                subprocess.run(["bash", "-n", str(p)], check=True)
+        with self.assertRaises(FileExistsError):
+            render(self.site, self.destination)
+
+    def test_reject_injection_or_mutable_image(self):
+        for key, value in [("NAMESPACE", "test\nnew"), ("KUBECONFIG", "/tmp/../test"),
+                           ("IMAGE", "registry.invalid/app:latest"), ("NODE", "$(cmd)")]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                render({**self.site, key: value}, self.destination)
+        self.assertFalse(self.destination.exists())
+
+    def test_seed_checks_assets_and_never_replaces_state(self):
+        render(self.site, self.destination)
+        w = self.destination / "worker"
+        app = w / "slot3017/standalone"
+        asset = app / ".next/static/chunks/app/layout-1234.js"
+        asset.parent.mkdir(parents=True)
+        asset.write_bytes(b"broken")
+        (app / ".next/BUILD_ID").write_text("test-build")
+        manifest = dict(browser=asset.name, browser_sha256=hashlib.sha256(b"good").hexdigest(),
+                        base_commit="a" * 40, build_id="test-build")
+        (app / "BUILD_SOURCE.json").write_text(json.dumps(manifest))
+        with self.assertRaises(ValueError):
+            seed(w, 3017)
+        asset.write_bytes(b"good")
+        seed(w, 3017)
+        state = json.loads((w / "control/state.json").read_bytes())
+        self.assertEqual(state["active"]["build"], "test-build")
+        self.assertFalse((w / "control/enabled").exists())
+        with self.assertRaises(FileExistsError):
+            seed(w, 3017)
+
+    @unittest.skipUnless(os.name == "posix", "Linux controller")
+    def test_rollback_quarantines_failed_revision(self):
+        render(self.site, self.destination)
+        worker = self.destination / "worker"
+        module = runpy.run_path(str(worker / "control/gate.py"))
+        mutate = module["mutate"]
+        base = worker / "control"
+        state = base / "state.json"
+        mutate.__globals__.update(base=base, state=state)
+        old = dict(port=3017, sha="a" * 40)
+        new = dict(port=3018, sha="b" * 40)
+        state.write_text(json.dumps(dict(active=old, previous=None, until=0, bad=None)))
+        mutate("stage", old, new)
+        with self.assertRaises(RuntimeError):
+            mutate("accept", old)
+        mutate("rollback", new)
+        result = json.loads(state.read_bytes())
+        self.assertEqual(result["active"], old)
+        self.assertEqual(result["bad"], new["sha"])
+        self.assertFalse(result["until"])
