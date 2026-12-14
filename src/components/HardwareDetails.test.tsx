@@ -53,8 +53,9 @@ it("monitor hides device memory, backend descriptor and hardware-bearing card la
         lastRequestAt:null,lastSuccessAt:null,windows,series:[]}]}};
   const html = renderToStaticMarkup(<MetricsDashboard snapshot={snapshot} history={[]} accentColor="#6366f1"
     model="public-model" models={["public-model"]} liveModelSwitchSupported={false} serviceStatus="online"
-    onModelChange={()=>{}} open onClose={()=>{}} runtimeProvenance={{available:false,source:"unavailable",vllmHust:"unavailable",vllmAscendHust:"unavailable"}} />);
+    onModelChange={()=>{}} open onClose={()=>{}} />);
   for (const value of ["private-backend-device","private-device-label","private-hardware","显存占用"]) expect(html).not.toContain(value);
   expect(html).toContain("后端硬件"); expect(html).toContain("模型后端 1");
   expect(html).toContain("推理请求 · 24 小时");
+  expect(html).not.toContain("推理栈");
 });
