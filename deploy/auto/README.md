@@ -1,0 +1,96 @@
+# Workstation 主分支自动发布
+
+本目录管理 9470 的 Web 发布程序。控制机运行 systemd 定时器和 Kubernetes 发布任务，工作节点运行流量入口、Web 服务和临时构建容器。控制机每次任务结束约三分钟后检查一次 `main`，相同提交跳过。控制脚本和应用代码分开部署，普通应用发布不会更新控制机上的程序。
+
+## 发布和回退
+
+1. 发布任务锁定 GitHub 提交，核对文件对象、子模块锁和 npm 包完整性。下载阶段禁止运行包脚本。构建与模拟对话容器不挂载生产密钥和流量库。
+2. 在空闲目录执行 lint、Vitest、类型检查、Next.js 构建、独立启动和模拟对话。检查当前使用的专用路由是否能从仓库补丁重建。若与工作节点的路由基准不同，停止 Web 发布。升级专用路由时另行验收并更新该基准。
+3. 3017、3018、3019 三个回环端口分别用于当前服务、备用服务和候选服务，角色随发布轮换。发布前核对新旧版本的页面、模型目录、限额、核验状态和 MOD 权限，并保留上一版本的静态资源。若 main 已推进，放弃过时的候选。
+4. 固定入口 3001 按连接切换，新连接进入候选，原连接留在原进程。等待旧连接释放后复核公网构建编号、浏览器资源摘要和接口，至少观察 60 秒。验收失败或四分钟内未确认会恢复上一版本。工作节点还会定期检查首页和模型就绪状态，连续三次失败且备用健康时回退。
+5. 预检失败保留现役版本并延迟重试。切换后回退的提交会被隔离，直到有新提交。回退仅覆盖 Web 流量，不回滚外部存储、模型进程或数据库迁移。
+
+## 从仓库恢复
+
+使用经过审核的固定提交和已检出的锁定子模块。以下步骤面向空目录和首次安装。已有站点更新发布程序时在新目录生成，逐项核对后安装变更文件。保留运行中的 `state.json`、`enabled`、各版本目录和服务配置。切勿用整目录同步覆盖运行状态。
+
+### 1. 准备离线发布文件
+
+在仓库根目录运行。使用 Linux、Python 3.10+ 和 Git。将 `site.example.json` 复制为仓库外的私有配置，替换控制机目录、工作节点站点根目录、Kubeconfig 路径、命名空间、节点名和固定镜像摘要。示例镜像不可直接运行。镜像需提供 Bash、Python 3、Git、curl、tar 和 cmp，兼容站点现有 Linux ARM64 Node 及路由虚拟环境。控制机上的 kubeconfig 需要能管理目标命名空间的临时 Pod、Deployment、日志和 exec。仅向可信维护人开放主分支写权限。
+
+```sh
+set -eu
+umask 077
+A=deploy/auto
+B=$(mktemp -d)/bundle
+python3 "$A/render.py" "$SITE_JSON" "$B"
+python3 "$A/prepare_cache.py" "$B/worker/tools"
+python3 -m unittest discover -s scripts/tests -p test_auto_publish.py
+```
+
+`SITE_JSON` 指向上述私有文件。生成的 `controller/` 对应 `CONTROLLER_DIR`，`worker/` 对应 `SITE_ROOT/ws-auto`。共享的 `probe.py` 会被复制到两端。模板中的节点名和镜像由渲染器填充。工作节点的每个版本目录必须保留独立的 `.slot` 文件。
+
+在受信构建环境准备 npm 和专用路由基准。`CONTROL_PLANE_SRC` 指向已验证的控制面源码目录，详见[专用路由文档](../workstation-bridge/README.md)。`BRAND_ENV` 使用 [brand.env.example](brand.env.example) 的四个公开构建参数，禁止加入密钥。
+
+```sh
+T="$B/worker/tools"
+curl -fsSL https://registry.npmjs.org/npm/-/npm-10.9.4.tgz -o "$T/npm.tgz"
+echo "4bfba8a0c823024d1926ec9d97a37a00eb60fd2adf44b3d34a686fc32e8f51e4  $T/npm.tgz" | sha256sum -c -
+install -m 600 "$BRAND_ENV" "$T/brand.env"
+python3 deploy/workstation-bridge/prepare.py "$CONTROL_PLANE_SRC/sage_control_plane/codex_router.py" "$T/router"
+```
+
+### 2. 安装和引导
+
+先在工作节点准备已有服务依赖。站点根目录下的 `app/workstation/` 需要 `tools/node-v20.19.6-linux-arm64/bin/node`、`router/.venv`、`config/workstation.env`、对应的密钥文件与 `state/`。控制面源码位于 `app/gennova-business/ws-rc13/src`。专用模型路由与公网通道独立维护。示例模板沿用本站的回环端口及挂载布局。
+
+将两个生成目录的内容分别安装到上节对应路径。私有配置、凭据、日志、缓存、流量记录和运行状态均留在站点。首次启动前，在控制机的 `CONTROLLER_DIR` 中构建初始版本。以下命令只适用于全新的空闲 3017 目录。
+
+```sh
+python3 -Bu - <<'PY'
+from publish import main_head, job, web
+sha = main_head()
+for phase in ("fetch", "compile", "fixture"):
+    job(phase, 3017, sha)
+print(web(3017, sha))
+PY
+```
+
+在工作节点使用本目录的 `seed.py` 复核构建编号和资源摘要，写入首次状态。已有状态或已启用的入口会阻止初始化。
+
+```sh
+python3 deploy/auto/seed.py "$SITE_ROOT/ws-auto" 3017
+```
+
+回到控制机的 `CONTROLLER_DIR`，创建回环入口并验证 3029 预览端口。预览阶段入口还没有接管 3001，Pod 暂时不会显示 Ready。
+
+```sh
+python3 -Bu -c 'from backend import switch_deploy; switch_deploy()'
+# 等待入口 Pod 进入 Running 后执行
+python3 -Bu -c 'from publish import state, probe; probe(3029, state()["active"])'
+```
+
+仅在预览检查通过、旧入口已排空且 3001 可交接时启用。确认公网通道已指向工作节点的回环 3001，检查公网构建后再启动定时器。
+
+```sh
+python3 -Bu -c 'from backend import update; update("enable")'
+python3 -Bu -c 'from publish import state, probe, inspect, public, retry; a=state()["active"]; retry(lambda:probe(3001,a)); retry(lambda:inspect(public,a),pause=10)'
+install -m 644 workstation-main-9470.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now workstation-main-9470.timer
+```
+
+首次安装只有一个已验证版本，下一次成功发布后会有热备用。若从现有站点恢复，应优先保留受信备份中的版本目录和实际切流状态。
+
+## 运行检查
+
+在控制机的 `CONTROLLER_DIR` 执行。实际流量目标以 `state()` 为准，`result.json` 记录最近任务的结果。
+
+```sh
+systemctl list-timers --all workstation-main-9470.timer
+journalctl -u workstation-main-9470.service -n 60 --no-pager
+python3 -B -c 'from backend import state; print(state())'
+cat result.json
+```
+
+创建 `PAUSED` 文件可暂停后续发布，已经开始的任务会继续。删除该文件后可运行 `systemctl start workstation-main-9470.service` 立即检查。需要手工回退时先确认备用健康且没有发布任务运行，再执行 `python3 -Bu publish.py rollback`。该操作会切换真实流量并隔离刚撤回的提交。

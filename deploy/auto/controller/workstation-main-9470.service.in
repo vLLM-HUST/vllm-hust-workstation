@@ -1,0 +1,27 @@
+[Unit]
+Description=Build and promote verified Workstation main releases on 9470
+After=network-online.target kubelet.service
+Wants=network-online.target
+ConditionPathExists=!@CONTROLLER_DIR@/PAUSED
+
+[Service]
+Type=oneshot
+WorkingDirectory=@CONTROLLER_DIR@
+ExecStart=/usr/bin/python3 -Bu @CONTROLLER_DIR@/publish.py
+Environment=HOME=@CONTROLLER_DIR@
+Environment=KUBECONFIG=@KUBECONFIG@
+UMask=0077
+TimeoutStartSec=55min
+TimeoutStopSec=35s
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=@CONTROLLER_DIR@
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+RestrictSUIDSGID=yes
+MemoryMax=768M
+CPUQuota=100%

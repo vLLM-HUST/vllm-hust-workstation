@@ -1,0 +1,8 @@
+{
+  "CONTROLLER_DIR": "/srv/ws-auto",
+  "KUBECONFIG": "/etc/workstation/publisher.conf",
+  "NAMESPACE": "workstation",
+  "SITE_ROOT": "/srv/workstation-site",
+  "NODE": "workstation-node.example.invalid",
+  "IMAGE": "registry.example.invalid/workstation@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+}

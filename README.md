@@ -437,6 +437,8 @@ vllm-hust-workstation/
 
 ## 🏗️ 生产运行
 
+[9470 自动发布与回滚](deploy/auto/README.md)提供主分支检查、隔离构建、候选验收、切流回退及首次安装步骤。部署配置通过模板生成，站点凭据与运行状态单独保存。
+
 ```bash
 npm run build
 npm run start

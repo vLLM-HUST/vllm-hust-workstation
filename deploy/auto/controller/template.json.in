@@ -1,0 +1,109 @@
+{
+  "automountServiceAccountToken": false,
+  "containers": [
+    {
+      "command": [
+        "/bin/bash",
+        "-ec",
+        "umask 077\nexport PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/root NO_PROXY=\"*\" no_proxy=\"*\"\ncd /root/.local/share/workstation/release-live\nexport WORKSTATION_BRIDGE_TEXT_DEFAULT=1 WORKSTATION_DEFAULT_MAX_TOKENS=16384 HOSTNAME=127.0.0.1 PORT=3001 NODE_ENV=production NEXT_TELEMETRY_DISABLED=1\nexport WORKSTATION_IMPLICIT_THINKING_MODELS=Qwen/Qwen3.5-35B-A3B\necho prepared; while grep -qE '0100007F:0BB9 .* 0A ' /proc/net/tcp; do sleep 0.04; done\necho handover-started; touch /tmp/started; exec /root/.local/share/workstation/tools/node-v20.19.6-linux-arm64/bin/node --env-file=/root/.local/share/workstation/config/workstation.env server.js"
+      ],
+      "image": "@IMAGE@",
+      "imagePullPolicy": "IfNotPresent",
+      "name": "ws",
+      "readinessProbe": {
+        "exec": {
+          "command": [
+            "bash",
+            "-c",
+            "test -f /tmp/started && curl -fsS --max-time 4 http://127.0.0.1:3001/ -o /dev/null"
+          ]
+        },
+        "failureThreshold": 3,
+        "periodSeconds": 3,
+        "successThreshold": 1,
+        "timeoutSeconds": 6
+      },
+      "resources": {
+        "limits": {
+          "cpu": "4",
+          "memory": "6Gi"
+        },
+        "requests": {
+          "cpu": "1",
+          "memory": "2Gi"
+        }
+      },
+      "securityContext": {
+        "allowPrivilegeEscalation": false,
+        "capabilities": {
+          "drop": [
+            "NET_RAW"
+          ]
+        }
+      },
+      "terminationMessagePath": "/dev/termination-log",
+      "terminationMessagePolicy": "File",
+      "volumeMounts": [
+        {
+          "mountPath": "/root/.local/share/workstation/release-live",
+          "name": "dir0",
+          "readOnly": true
+        },
+        {
+          "mountPath": "/root/.local/share/workstation/tools",
+          "name": "dir1",
+          "readOnly": true
+        },
+        {
+          "mountPath": "/root/.local/share/workstation/config",
+          "name": "dir2",
+          "readOnly": true
+        },
+        {
+          "mountPath": "/root/.local/share/workstation/state",
+          "name": "dir3"
+        }
+      ]
+    }
+  ],
+  "dnsPolicy": "Default",
+  "enableServiceLinks": false,
+  "hostNetwork": true,
+  "nodeSelector": {
+    "kubernetes.io/hostname": "@NODE@"
+  },
+  "restartPolicy": "Always",
+  "schedulerName": "default-scheduler",
+  "securityContext": {},
+  "terminationGracePeriodSeconds": 90,
+  "volumes": [
+    {
+      "hostPath": {
+        "path": "@SITE_ROOT@/ws-auto/slot3017/standalone",
+        "type": "Directory"
+      },
+      "name": "dir0"
+    },
+    {
+      "hostPath": {
+        "path": "@SITE_ROOT@/app/workstation/tools",
+        "type": "Directory"
+      },
+      "name": "dir1"
+    },
+    {
+      "hostPath": {
+        "path": "@SITE_ROOT@/app/workstation/config",
+        "type": "Directory"
+      },
+      "name": "dir2"
+    },
+    {
+      "hostPath": {
+        "path": "@SITE_ROOT@/app/workstation/state",
+        "type": "Directory"
+      },
+      "name": "dir3"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Workstation main every three minutes
+
+[Timer]
+OnBootSec=90s
+OnUnitInactiveSec=3min
+AccuracySec=10s
+Unit=workstation-main-9470.service
+
+[Install]
+WantedBy=timers.target
