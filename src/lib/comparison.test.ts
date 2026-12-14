@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { answerRows, pendingChoice, selectAnswer, selectedPath, speed } from "./comparison";
+import { answerRows, pendingChoice, selectAnswer, selectedPath, speed, perTokenMs, timings } from "./comparison";
 import { profilesFor, discoverProfile } from "./chatProfile";
 import { decodeChatSession, encodeChatSession } from "./chatSession";
 import type { Message } from "@/types";
@@ -34,4 +34,25 @@ it("distinguishes context and generation budgets, preserving route overrides",()
   expect(data.chat).toMatchObject({context:8192,output:512});
   expect(data["Sage-A1.5"].context).toBeUndefined();
   expect(data.x).toMatchObject({thinking:false,vision:true,output:256});
+});
+
+it("keeps missing token data missing and excludes failed replies from per-model samples",()=>{
+  expect(perTokenMs(500,900,5)).toBe(100);
+  expect(perTokenMs(500,900)).toBeUndefined();
+  expect(perTokenMs(500,500,10)).toBeUndefined();
+  const rows=timings([{...replies[1],latencyMs:100,tpotMs:25},{...replies[2],latencyMs:80},
+    {...replies[1],id:"c",latencyMs:300},{...replies[1],id:"d",latencyMs:1400,completionStatus:"failed"}]);
+  expect(rows[0].first).toEqual({n:2,p50:200,p95:290});
+  expect(rows[0].tpot?.n).toBe(1);
+  expect(rows[1].tpot).toBeUndefined();
+});
+
+it("keeps the deployed model policy and reads previous workstation exports",()=>{
+  const ids=["qwen4-35b-a3b","GLM-4-9B-Chat","Yi-1.5-9B-Chat","new-route"];
+  const data=profilesFor(ids,{"new-route":{thinking:true,output:8192}});
+  expect(data[ids[0]].thinking).toBe(true);
+  for(const id of ids.slice(1,3))expect(data[id]).toMatchObject({thinking:false,output:512});
+  expect(data["new-route"]).toMatchObject({thinking:true,output:8192});
+  const legacy={...replies[1],modelId:undefined,requestedModel:"Sage-A1.5"};
+  expect(decodeChatSession(encodeChatSession([legacy])).messages[0].modelId).toBe("Sage-A1.5");
 });

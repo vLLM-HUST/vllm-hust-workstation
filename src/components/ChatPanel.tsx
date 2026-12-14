@@ -1,7 +1,9 @@
 "use client";
 import { answerRows, pendingChoice, selectedPath } from "@/lib/comparison";
 import ReplyStats from "./ReplyStats";
-import { ThumbsUp, Pencil, Repeat2, RotateCw, FileDown } from "lucide-react";
+import { includesImages, plainText, supported, type Attachment } from "@/lib/attachments";
+import { readAttachment } from "@/lib/readAttachment";
+import { Paperclip, X, GitBranch, ThumbsUp, Pencil, Repeat2, RotateCw, FileDown } from "lucide-react";
 import { Budget, type PickerProps } from "./ChatModels";
 import type { ChatProfile } from "@/lib/chatProfile";
 import HardwareDetails from "./HardwareDetails";
@@ -50,7 +52,9 @@ interface ChatPanelProps {
   webSearch: boolean;
   searchEnabled: boolean;
   thinkingEnabled: boolean;
-  onSend: (text: string) => void;
+  onSend: (text: string,files?:Attachment[]) => void;
+  onCompact?: ()=>void;
+  onBranch?: (m:Message)=>void;
   onStop: () => void;
   onClear: () => void;
   onToggleWebSearch: () => void;
@@ -81,7 +85,7 @@ function CopyButton({ text }: { text: string }) {
 }
 
 function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMessage, controls, busy }: {
-  controls:Pick<ChatPanelProps,"picker"|"onRevise"|"onRate">;
+  controls:Pick<ChatPanelProps,"picker"|"onRevise"|"onRate"|"onBranch">;
   busy:boolean;
   msg: Message; accentColor: string; streaming: boolean; thinkingEnabled: boolean;
   onAuditMessage?: (id: string) => void;
@@ -131,6 +135,12 @@ function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMe
             </span>
           </div>
         )}
+        {isUser && msg.files?.map((file,i)=><details key={i} className="desk-file">
+          <summary>{file.name}</summary>
+          {file.kind==="text"?<pre>{file.data}</pre>:
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={file.data} alt={file.name} className="max-h-48"/>}
+        </details>)}
         {isUser && editing ? <form className="desk-edit" onSubmit={e=>{
             e.preventDefault();if(revision.trim()&&!busy) {onRevise?.(msg.id,revision.trim());setEditing(false);}
           }}>
@@ -185,6 +195,7 @@ function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMe
                 {picker.ids.filter(id=>id!==msg.modelId).map(id=><option value={id} key={id}>{modelDisplayName(id)}</option>)}
               </select>
             </label>}
+            {msg.content && controls.onBranch && <button disabled={busy} aria-label="从这里创建分支" title="从这里创建分支" onClick={()=>controls.onBranch?.(msg)}><GitBranch size={15}/></button>}
             {msg.content && controls.onRate && <button aria-pressed={!!msg.helpful} aria-label="有帮助" title="有帮助 · 本机标记"
               onClick={()=>controls.onRate?.(msg.id)}><ThumbsUp size={14}/></button>}
             {!!msg.content && <button title="导出 Markdown" aria-label="导出 Markdown" onClick={()=>{
@@ -218,7 +229,7 @@ const examples = [
 const exampleIcons = [BarChart3, Code2, FlaskConical];
 
 export default function ChatPanel({
-  picker, onRevise, draft, onDraft, other, onChoose, onRate,
+  picker, onRevise, draft, onDraft, other, onChoose, onRate, onBranch, onCompact,
   profile = {},
   sessionNotice,
   onImportMessages,
@@ -243,6 +254,7 @@ export default function ChatPanel({
   const checking = serviceStatus === "checking";
   const empty = messages.length === 0;
   const waiting = !loading && pendingChoice(messages);
+  const lastModel=messages.at(-1)?.modelId;
   const mixed = !!other && picker?.profiles[other]?.thinking===false;
   const rows = answerRows(messages);
   const [exampleIndex, setExampleIndex] = useState(0);
@@ -261,18 +273,25 @@ export default function ChatPanel({
       field.setSelectionRange(next.length,next.length);
     });
   };
+  const [files,setFiles]=useState<Attachment[]>([]);
+  const [reading,setReading]=useState(false);
+  const [fileError,setFileError]=useState("");
+  const fileInput=useRef<HTMLInputElement>(null);
+  const vision=profile.vision && (!other || !!picker?.profiles[other]?.vision);
+  const incompatible = includesImages([...selectedPath(messages),{files}]) && !vision;
   const [importError, setImportError] = useState("");
   const importRef = useRef<HTMLInputElement>(null);
   const follow = useChatFollow(messages, messages.length === 0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const handleSend = useCallback(() => {
-    const text = input.trim();
-    if (!text || waiting || loading || !model.trim() || !online) return;
+    const text = input.trim() || (files.length ? "请分析所附文件。" : "");
+    if (!text || incompatible || reading || waiting || loading || !model.trim() || !online) return;
     setInput("");
     if (textareaRef.current) textareaRef.current.style.height = "auto";
-    onSend(text);
-  }, [input, waiting, loading, onSend, model, online, setInput]);
+    onSend(text,files.length?files:undefined);
+    setFiles([]); setFileError("");
+  }, [input, incompatible, reading, files, waiting, loading, onSend, model, online, setInput]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
@@ -304,7 +323,7 @@ export default function ChatPanel({
             const paired=row.length>1;
             return <div key={row[0].id} className={paired?"desk-pair":""}>
               {row.map(msg=><div key={msg.id} className={paired?"desk-column":""} data-chosen={msg.chosen}>
-                <MessageBubble msg={msg} controls={{picker,onRevise,onRate}} busy={loading} accentColor={accentColor}
+                <MessageBubble msg={msg} controls={{picker,onRevise,onRate,onBranch}} busy={loading} accentColor={accentColor}
                   onAuditMessage={onAuditMessage} thinkingEnabled={thinkingEnabled}
                   streaming={loading && msg.role==="assistant" && latest && !msg.completionStatus}/>
                 {paired && (latest || msg.chosen) && <button className="desk-btn" aria-pressed={!!msg.chosen}
@@ -323,8 +342,14 @@ export default function ChatPanel({
           <span role="status" className="sr-only">{follow.unread ? "有新回答内容，可点击回到最新" : ""}</span>
         </div>}
         {waiting ? <p role="status" className="desk-hint">选择一份回答后继续对话，另一份仍会保留。</p>
+          : !other && !loading && lastModel && model && lastModel!==model ?
+            <p className="desk-hint" role="status">下一条由 {modelDisplayName(model)} 回答，沿用当前对话。</p>
           : other && <p className="desk-hint">同题对比 · 仅发送相同的对话内容，暂停联网搜索。两路按各自服务限制生成。</p>}
+        {(fileError || incompatible) && <p role="alert" className="desk-hint">{incompatible?"当前会话有图片，请切换到支持图片的模型或新建对话。":fileError}</p>}
         <div className="workspace-composer">
+          {!!files.length && <div className="desk-files">{files.map((file,i)=><button key={i}
+            title={"移除 "+file.name} onClick={()=>setFiles(files.filter((_,n)=>i!==n))}>
+            <Paperclip size={13}/>{file.name} · {file.kind==="text"?file.data.length+" 字符":"图片"}<X size={13}/></button>)}</div>}
           <textarea
             ref={textareaRef}
             value={input}
@@ -337,12 +362,30 @@ export default function ChatPanel({
             style={{ minHeight: "24px", maxHeight: "180px" }}
           />
           <div className="ws-actions">
-            {mixed || profile.thinking === false ? <span className="desk-limit" title="此服务未启用深度思考">文本模式{!other && profile.output && " · 最多 "+profile.output+" tokens"}</span> :
+            <button className="desk-btn desk-attach" disabled={reading||loading} aria-label="添加附件" title="添加文本、代码、PDF 或图片" onClick={()=>fileInput.current?.click()}>
+              <Paperclip size={17}/>{reading?"读取中":""}
+            </button>
+            <input ref={fileInput} type="file" hidden multiple accept={supported} aria-label="选择附件" onChange={async e=>{
+              const pending=Array.from(e.target.files??[]);
+              e.target.value="";
+              if(!pending.length)return;
+              setReading(true);setFileError("");
+              try {
+                if(files.length+pending.length>5)throw new Error("单条消息最多 5 个附件。");
+                const next=[...files];
+                for(const file of pending)next.push(await readAttachment(file));
+                if(next.reduce((n,f)=>n+f.data.length,0)>4000000)throw new Error("请分批上传，当前附件超出单条容量。");
+                setFiles(next);
+              } catch(e){setFileError(e instanceof Error?e.message:"读取文件失败");}
+              finally {setReading(false);}
+            }}/>
+            {mixed || profile.thinking === false ? <span className="desk-limit" title="此服务未启用深度思考">文本模式{!other && profile.output && <> · <span className="desk-units">最多 </span>{profile.output} tokens</>}</span> :
             <button type="button" className="ws-mode" onClick={onToggleThinking}
               title={thinkingEnabled ? "深度思考：已开启" : "深度思考：已关闭"} aria-pressed={thinkingEnabled}>
               <Lightbulb size={16} />深度思考
             </button>}
-            {searchEnabled && <button type="button" className="ws-mode" onClick={onToggleWebSearch}
+            {searchEnabled && !!files.length && webSearch && <span className="desk-limit">附件提问暂停联网</span>}
+            {searchEnabled && !files.length && <button type="button" className="ws-mode" onClick={onToggleWebSearch}
               title={webSearch ? "联网搜索：已开启" : "联网搜索：已关闭"} aria-pressed={webSearch}>
               <Globe size={16} />联网搜索
             </button>}
@@ -367,7 +410,7 @@ export default function ChatPanel({
                 const file = event.target.files?.[0]; event.target.value = "";
                 if (!file) return;
                 try {
-                  if (file.size > 10 * 1024 * 1024) throw new Error("会话超过10 MiB，未导入或截断；请保留原文件");
+                  if (file.size > 32 * 1024 * 1024) throw new Error("会话超过32 MiB，未导入或截断；请保留原文件");
                   const restored = decodeChatSession(await file.text());
                   const batchId = crypto.randomUUID();
                   onImportMessages(restored.messages.map((message, i) => ({...message, id:`import-${batchId}-${i}`})));
@@ -386,11 +429,14 @@ export default function ChatPanel({
             )}
               </div>
             </details>
-            <Budget draft={input} messages={selectedPath(messages)} profile={profile}/>
+            <Budget draft={plainText({content:input,files})} messages={selectedPath(messages)} profile={profile}>
+              {onCompact && messages.length>0 && <button className="desk-btn" disabled={loading||waiting}
+                onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");onCompact();}}>压缩上下文</button>}
+            </Budget>
             <button
               onClick={loading ? onStop : handleSend}
               aria-label={loading ? "停止生成" : "发送消息"}
-              disabled={!loading && (waiting || !input.trim() || serviceStatus !== "online" || !model.trim())}
+              disabled={!loading && (waiting || reading || incompatible || (!files.length && !input.trim()) || serviceStatus !== "online" || !model.trim())}
               className="ws-send"
               title={loading ? "停止生成" : online ? "发送消息" : "连接推理服务后即可发送"}
             >

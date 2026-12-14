@@ -3,12 +3,14 @@ export interface Message {
   role: "user" | "assistant" | "system";
   content: string;
   timestamp: number;
+  files?: import("@/lib/attachments").Attachment[];
   comparison?: string;
   chosen?: boolean;
   helpful?: boolean;
   modelId?: string;
   actualModel?: string;
   durationMs?: number;
+  tpotMs?: number;
   thinking?: boolean;
   inputTokens?: number;
   tokensUsed?: number;

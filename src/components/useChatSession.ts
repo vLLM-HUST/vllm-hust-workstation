@@ -43,10 +43,14 @@ export function useChatSession(streaming:boolean) {
     const save=()=>{
       const {messages,...meta}=active;
       try {
-        sessionStorage.setItem(CHAT_SESSION_KEY,encodeChatSession(messages,streaming));
+        // An attachment can exceed the tab quota. Keep a pointer to IndexedDB in that case.
+        sessionStorage.removeItem(CHAT_SESSION_KEY);
         sessionStorage.setItem(META,JSON.stringify(meta));
-      } catch { setNotice(storageWarning); }
-      if(messages.length || active.draft.trim()) persist(active,streaming);
+        sessionStorage.setItem(CHAT_SESSION_KEY,encodeChatSession(messages,streaming));
+      } catch {
+        if(typeof indexedDB==="undefined") setNotice(storageWarning);
+      }
+      persist(active,streaming,!messages.length && !active.draft.trim());
     };
     const timer=setTimeout(save,250);
     window.addEventListener("pagehide",save);
@@ -61,7 +65,7 @@ export function useChatSession(streaming:boolean) {
   function open(next:Conversation,discard=false) {
     if(streaming || !ready || next.id===active.id) return;
     const keep=!discard && (active.messages.length>0 || !!active.draft.trim());
-    if(keep) persist(active);
+    if(!discard) persist(active,false,!keep);
     setArchive(old=>[...(keep?[active]:[]),...old.filter(c=>c.id!==next.id && c.id!==active.id)]);
     setActive(next);
   }

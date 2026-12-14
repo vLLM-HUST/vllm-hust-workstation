@@ -1,3 +1,4 @@
+import { plainText } from "./attachments";
 import type { Message } from "@/types";
 
 export interface ChatProfile {
@@ -33,8 +34,9 @@ export function profilesFor(ids: string[], upstream: Profiles = {}, config = "",
   return Object.fromEntries(ids.map(id => {
     const profile = Object.hasOwn(custom, id) ? custom[id] : undefined;
     const live = Object.hasOwn(upstream, id) ? upstream[id] : undefined;
-    // Compatibility with the two public text-only routes. Operators can override both per ID.
-    const compact = ["Sage-A1.5", "Qwen3.5-35B-A3B"].includes(id);
+    // Match the shared workstation's text routes. Leave arbitrary standalone gateways alone.
+    const compact = ["Sage-A1.5", "Qwen3.5-35B-A3B", "GLM-4-9B-Chat", "Yi-1.5-9B-Chat"].includes(id)
+      || (ids.includes("qwen4-35b-a3b") && id!=="qwen4-35b-a3b");
     const context = positive(profile?.context) ?? live?.context;
     const output = positive(profile?.output) ?? live?.output ?? (compact ? 512 : positive(budget));
     return [id, {
@@ -57,7 +59,7 @@ export function estimateTokens(text: string) {
 }
 
 export function inputSize(messages: Message[], draft: string) {
-  const prior = messages.reduce((sum,m) => sum + estimateTokens(m.content) + 4, 0);
+  const prior = messages.reduce((sum,m) => sum + estimateTokens(plainText(m)) + 4, 0);
   const current = draft ? estimateTokens(draft) + 4 : 0;
   return {prior, current, total: prior + current};
 }

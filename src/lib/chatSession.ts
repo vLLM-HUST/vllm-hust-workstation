@@ -1,3 +1,4 @@
+import { validAttachments } from "./attachments";
 import type { Message } from "@/types";
 
 export const CHAT_SESSION_KEY = "vllm_hust_chat_session_v1";
@@ -25,7 +26,7 @@ export function decodeChatSession(text: string): { messages: Message[]; streamin
       if (item[key] !== undefined && typeof item[key] !== "string") throw new Error("会话文字字段无效");
       if (item[key] !== undefined) message[key] = item[key];
     }
-    for (const key of ["tokensUsed", "latencyMs", "inputTokens", "durationMs"] as const) {
+    for (const key of ["tokensUsed", "latencyMs", "inputTokens", "durationMs", "tpotMs"] as const) {
       if (item[key] !== undefined && (typeof item[key] !== "number" || !Number.isFinite(item[key]) || item[key]! < 0)) {
         throw new Error("会话统计字段无效");
       }
@@ -33,6 +34,13 @@ export function decodeChatSession(text: string): { messages: Message[]; streamin
     }
     for(const key of ["modelId","actualModel","comparison"] as const) {
       if(typeof item[key] === "string" && item[key].length<=512) message[key]=item[key];
+    }
+    // Older workstation exports kept the selected route in requestedModel.
+    const legacy=(item as Message & {requestedModel?:unknown}).requestedModel;
+    if(!message.modelId && typeof legacy==="string" && legacy.length<=256) message.modelId=legacy;
+    if(item.files!==undefined) {
+      if(item.role!=="user" || !validAttachments(item.files)) throw new Error("附件格式无效。");
+      message.files=item.files.map(({name,kind,data})=>({name,kind,data}));
     }
     if(typeof item.chosen==="boolean") message.chosen=item.chosen;
     if(typeof item.helpful==="boolean") message.helpful=item.helpful;

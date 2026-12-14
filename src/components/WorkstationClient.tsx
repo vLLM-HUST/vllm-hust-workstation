@@ -10,7 +10,9 @@ import { useChatSession } from "./useChatSession";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { requestAnswerAdvisory } from "@/lib/answerAdvisory";
 import Header from "@/components/Header";
-import { selectedPath, selectAnswer, pendingChoice } from "@/lib/comparison";
+import { CompactChat } from "./CompactChat";
+import { asInput, includesImages, type Attachment } from "@/lib/attachments";
+import { selectedPath, selectAnswer, pendingChoice, branchAt, memoText, perTokenMs } from "@/lib/comparison";
 import { ChatBar, ComparePicker } from "./ChatModels";
 import type { Profiles } from "@/lib/chatProfile";
 import WorkspaceRail from "./WorkspaceRail";
@@ -210,10 +212,10 @@ export default function WorkstationClient({ config, children }: { config: AppCon
               return prev;
             }
             try {
-              const saved = sessionStorage.getItem("ws.chat.model");
+              const saved = sessionStorage.getItem("workstation.chat.model.v1") ?? sessionStorage.getItem("ws.chat.model");
               if (saved && ids.includes(saved)) return saved;
             } catch { /* Tab-only preference is optional. */ }
-            return ids[0];
+            return ids.includes("qwen4-35b-a3b") ? "qwen4-35b-a3b" : ids[0];
           });
         } else {
           setModels([]);
@@ -329,6 +331,8 @@ export default function WorkstationClient({ config, children }: { config: AppCon
     auditMessage(id, question.content, message.content, true);
   }, [messages, loading, auditMessage, setMessages]);
 
+  const [compact,setCompact]=useState(false);
+  const [sendError,setSendError]=useState("");
   const [compareId,setCompareId]=useState("");
   const other=compareId!==model && models.includes(compareId)?compareId:"";
   const chooseModel = (id: string) => {
@@ -336,19 +340,24 @@ export default function WorkstationClient({ config, children }: { config: AppCon
     if(id===compareId) setCompareId("");
     setModel(id);
     session.setModel(id);
-    try { sessionStorage.setItem("ws.chat.model",id); } catch { /* Storage unavailable */ }
+    try { sessionStorage.setItem("workstation.chat.model.v1",id); } catch { /* Storage unavailable */ }
   };
   const searchOn=webSearch;
   const handleSend = useCallback(
-    async (text: string, previous = messages, target?:string) => {
+    async (text: string, previous = messages, target?:string, files?:Attachment[]) => {
       const targets = target ? [target] : [model,...(other?[other]:[])];
       if (abortRef.current || targets.some(id=>!id || !models.includes(id)) || pendingChoice(previous)) return;
+      if(includesImages([...selectedPath(previous),{files}]) && targets.some(id=>!profiles[id]?.vision)) {
+        setSendError("当前会话包含图片，请选择支持图片的模型，或新建纯文本会话。");
+        return;
+      }
+      setSendError("");
       const comparing = targets.length > 1;
       const think = thinkingEnabled && targets.every(id=>profiles[id]?.thinking!==false);
-      const webSearch = !comparing && searchOn;
+      const webSearch = !comparing && !files?.length && searchOn;
       const ctrl = new AbortController();
       abortRef.current = ctrl;
-      const userMsg:Message={id:crypto.randomUUID(),role:"user",content:text,timestamp:Date.now()};
+      const userMsg:Message={id:crypto.randomUUID(),role:"user",content:text,files,timestamp:Date.now()};
       const replies=targets.map((id):Message=>({
         id:crypto.randomUUID(), role:"assistant", modelId:id, content:"", timestamp:Date.now(),
         thinking:think, comparison:comparing?userMsg.id:undefined,
@@ -370,6 +379,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
           const chatStream = new ChatStreamAccumulator();
           let firstToken = true;
           let firstTokenTs = 0;
+          let lastContentTs = 0;
           let resultCount: number | undefined;
           let effectiveQuery = text;
           const sse = new ChatSseDecoder();
@@ -381,10 +391,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
           let failureDetail="";
           try {
             // UI notices and private reasoning are never sent back as an answer.
-            const history = selectedPath([...previous,userMsg]).map(({ role, content }) => ({
-              role,
-              content,
-            }));
+            const history = selectedPath([...previous,userMsg]).map(asInput);
 
             const res = await fetch("/api/chat", {
               method: "POST",
@@ -465,6 +472,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
                   }
 
                   if (delta.content) {
+                    lastContentTs = Date.now();
                     if (firstToken) {
                       firstTokenTs = Date.now();
                       firstToken = false;
@@ -541,6 +549,8 @@ export default function WorkstationClient({ config, children }: { config: AppCon
                   ? { ...m, content: fullContent,
                       completionStatus: completion.status, completionNotice: failureDetail ? completion.message+" "+failureDetail : completion.message,
                       durationMs, actualModel, inputTokens,
+                      tpotMs: think || chatStream.thinking || completion.status!=="completed" ? undefined :
+                        perTokenMs(firstTokenTs,lastContentTs,chatStream.outputTokens),
                       latencyMs: ttft, tokensUsed: chatStream.outputTokens }
                   : m
               )
@@ -570,7 +580,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
 
   function openChat(c:Conversation) {
     if(loading || !session.ready) return;
-    setCompareId("");
+    setCompareId(""); setSendError("");
     session.open(c);
     if(c.model && models.includes(c.model)) chooseModel(c.model);
     setHistoryOpen(false);
@@ -586,8 +596,11 @@ export default function WorkstationClient({ config, children }: { config: AppCon
     const q=messages.slice(0,index+1).findLastIndex(m=>m.role==="user");
     if(q<0)return;
     const previous=messages.slice(0,q);
+    if (includesImages([...selectedPath(previous),messages[q]]) && !profiles[target]?.vision) {
+      setSendError("该模型未声明支持图片，请选择支持图片的模型。");return;
+    }
     openChat(makeConversation(previous, (replacement?"编辑 · ":"重试 · ")+titleOf(session.active),"",target));
-    void handleSend(replacement ?? messages[q].content,previous,target);
+    void handleSend(replacement ?? messages[q].content,previous,target,messages[q].files);
   }
   function adopt(item:Message) {
     if(loading) return;
@@ -609,7 +622,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         brandName={brandName}
         brandLogo={brandLogo}
         accentColor={accentColor}
-        model={displayedModel}
+        model={inChat ? "" : displayedModel}
         models={models}
         liveModelSwitchSupported={liveModelSwitchSupported}
         onModelChange={chooseModel}
@@ -648,7 +661,9 @@ export default function WorkstationClient({ config, children }: { config: AppCon
             profile={profiles[model]} picker={picker} other={other} onChoose={adopt}
             onRate={id=>setMessages(old=>old.map(m=>m.id===id?{...m,helpful:!m.helpful}:m))}
             draft={session.active.draft} onDraft={session.setDraft} onRevise={revise}
-            sessionNotice={sessionNotice}
+            sessionNotice={sendError||sessionNotice}
+            onBranch={m=>openChat(makeConversation(branchAt(messages,m),"分支 · "+titleOf(session.active),"",m.modelId||model))}
+            onCompact={()=>setCompact(true)}
             onImportMessages={imported => openChat(makeConversation(imported, "导入 · "+(imported[0]?.content.slice(0,20)||"会话"), "",model))}
             onAuditMessage={handleAuditMessage}
             messages={messages}
@@ -657,7 +672,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
             webSearch={!other && webSearch}
             searchEnabled={!other && searchEnabled}
             thinkingEnabled={thinkingEnabled}
-            onSend={handleSend}
+            onSend={(text,files)=>handleSend(text, messages, undefined, files)}
             onStop={handleStop}
             onClear={handleClear}
             onToggleWebSearch={handleToggleWebSearch}
@@ -665,7 +680,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
             onOpenInference={() => { setMetricsOpen(false); setPanelOpen(true); }}
             onOpenMetrics={() => { setPanelOpen(false); setMetricsOpen(true); }}
             serviceStatus={displayedServiceStatus}
-            model={displayedModel}
+            model={session.ready ? displayedModel : ""}
             hardware={hardware}
           />
         </main>
@@ -673,6 +688,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
           {children}
         </div>
         <MetricsDashboard
+          conversation={messages}
           snapshot={metrics}
           history={metricsHistory}
           accentColor={accentColor}
@@ -739,6 +755,14 @@ export default function WorkstationClient({ config, children }: { config: AppCon
           </div>
         ) : null}
       </footer>
+      {compact && <CompactChat messages={messages} model={displayedModel} context={profiles[model]?.context}
+        budget={profiles[model]?.output} close={()=>setCompact(false)}
+        apply={(summary,tail)=>{
+          const memo:Message={role:"user",content:memoText(summary,tail.length>0),id:crypto.randomUUID(),timestamp:Date.now()};
+          const combined=tail.length ? [{...tail[0],content:memo.content+tail[0].content},...tail.slice(1)] : [memo];
+          openChat(makeConversation(combined,"摘要 · "+titleOf(session.active),session.active.draft,model));
+          setCompact(false);
+        }}/>}
       {historyOpen && <ChatHistory {...historyActions} close={()=>setHistoryOpen(false)}/>}
       <ModelHubModal
         picker={picker}

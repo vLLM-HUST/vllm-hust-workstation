@@ -14,10 +14,12 @@ import RuntimeStackCard from "@/components/RuntimeStackCard";
 import clsx from "clsx";
 import { useDialogFocus } from "@/components/useDialogFocus";
 import LocalServiceCard from "@/components/LocalServiceCard";
-import type { MetricsSnapshot, ServiceProbeStatus } from "@/types";
+import { timings } from "@/lib/comparison";
+import type { Message, MetricsSnapshot, ServiceProbeStatus } from "@/types";
 import type { RuntimeProvenance } from "@/lib/runtimeProvenance";
 
 interface MetricsDashboardProps {
+  conversation?: Message[];
   snapshot: MetricsSnapshot | null;
   history: { time: number; tps: number; latency: number; gpu: number }[];
   accentColor: string;
@@ -150,7 +152,27 @@ function GpuBar({ used, total, color }: { used: number; total: number; color: st
   );
 }
 
+function ChatTimings({conversation}:{conversation:Message[]}) {
+  const rows=timings(conversation);
+  if(!rows.length) return null;
+  const render=(v:typeof rows[number]["first"] | undefined)=>
+    v ? v.p50.toFixed(1)+" / "+v.p95.toFixed(1)+" ms · "+v.n+" 条" : "—";
+  return <section className="app-card rounded-xl p-4 space-y-3 text-xs">
+    <h3 className="app-text font-semibold">当前对话 · 客户端 P50 / P95</h3>
+    {rows.map(row=><div key={row.id}>
+      <b className="app-text">{modelChoiceLabel(row.id,rows.map(r=>r.id))}</b>
+      <dl className="desk-timings">
+        <dt>首次输出</dt><dd>{render(row.first)}</dd>
+        <dt>TPOT</dt><dd>{render(row.tpot)}</dd>
+        <dt>总耗时</dt><dd>{render(row.total)}</dd>
+      </dl>
+    </div>)}
+    <p className="app-text-muted leading-relaxed">按对话中正常完成的回复统计，含对比的两路回答。首次输出含网络等待。仅对关闭思考、有输出用量且收到多次增量的回复计算 TPOT。小样本分位数仅供参考。</p>
+  </section>;
+}
+
 export default function MetricsDashboard({
+  conversation,
   snapshot,
   history,
   accentColor,
@@ -197,6 +219,7 @@ export default function MetricsDashboard({
       </div>
 
       <div className="flex min-w-0 max-w-full flex-col gap-3 px-4 py-4">
+        {open && conversation && <ChatTimings conversation={conversation}/>}
         <LocalServiceCard />
 
         <div className="app-card rounded-xl p-4 space-y-3">

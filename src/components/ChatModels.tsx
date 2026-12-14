@@ -77,7 +77,7 @@ export function Budget({messages,draft,profile,children}:{
   const {context,output} = profile;
   const pct = context ? total/context*100 : 0;
   return <details ref={ref} className="desk-pop desk-budget" data-warn={pct >= 80}>
-    <summary title="查看上下文与输出限制"><Gauge size={14}/>
+    <summary aria-label="上下文用量与输出限制" title="查看上下文与输出限制"><Gauge size={14}/>
       <span>上下文 {context ? "约 "+Math.ceil(pct)+"%" : "约 "+total.toLocaleString()+" tokens"}</span>
     </summary>
     <div className="desk-fly">
