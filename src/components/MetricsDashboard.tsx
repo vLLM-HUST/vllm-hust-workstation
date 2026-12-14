@@ -14,7 +14,7 @@ import RuntimeStackCard from "@/components/RuntimeStackCard";
 import clsx from "clsx";
 import { useDialogFocus } from "@/components/useDialogFocus";
 import LocalServiceCard from "@/components/LocalServiceCard";
-import { timings } from "@/lib/comparison";
+import { timings } from "@/lib/chatTurns";
 import type { Message, MetricsSnapshot, ServiceProbeStatus } from "@/types";
 import type { RuntimeProvenance } from "@/lib/runtimeProvenance";
 
@@ -167,7 +167,7 @@ function ChatTimings({conversation}:{conversation:Message[]}) {
         <dt>总耗时</dt><dd>{render(row.total)}</dd>
       </dl>
     </div>)}
-    <p className="app-text-muted leading-relaxed">按对话中正常完成的回复统计，含对比的两路回答。首次输出含网络等待。仅对关闭思考、有输出用量且收到多次增量的回复计算 TPOT。小样本分位数仅供参考。</p>
+    <p className="app-text-muted leading-relaxed">按当前对话中正常完成的回复统计。首次输出含网络等待。仅对关闭思考、有输出用量且收到多次增量的回复计算 TPOT。小样本分位数仅供参考。</p>
   </section>;
 }
 

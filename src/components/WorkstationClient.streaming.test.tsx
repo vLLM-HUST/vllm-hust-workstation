@@ -21,7 +21,7 @@ it.each([["stop","completed",true], ["length","truncated",false], ["cancelled","
   const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
   vi.stubGlobal("fetch", vi.fn((url: string) => {
     if (url === "/api/chat") return Promise.resolve(new Response(stream));
-    if (url === "/api/models") return json({data:[{id:"fixture"}],engineReady:true});
+    if (url === "/api/models") return json({data:[{id:"fixture"},{id:"alternate"}],engineReady:true,liveModelSwitchSupported:true});
     if (url === "/api/versions") return json({available:false});
     if (url === "/api/hardware") return json({});
     return new Promise(() => {});
@@ -32,6 +32,14 @@ it.each([["stop","completed",true], ["length","truncated",false], ["cancelled","
   try {
     await act(async () => root.render(<WorkstationClient config={{brandName:"fixture",brandLogo:null,
       accentColor:"#6366f1",baseUrl:"http://fixture.invalid",searchEnabled:false}} />));
+    const menu = host.querySelector<HTMLElement>('[aria-label="选择对话模型"]');
+    expect(menu).not.toBeNull();
+    expect(host.querySelector('[aria-label="模型对比"]')).toBeNull();
+    await act(async () => menu!.click());
+    const alternate = Array.from(menu!.parentElement!.querySelectorAll("button"))
+      .find(button => button.textContent?.includes("alternate"));
+    expect(alternate).toBeDefined();
+    await act(async () => alternate!.click());
     let sending!: Promise<void>;
     await act(async () => { sending = captured.props!.onSend("fixture question"); });
     await act(async () => controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"reasoning":"实时思考片段"}}]}\n\n')));
@@ -56,7 +64,11 @@ it.each([["stop","completed",true], ["length","truncated",false], ["cancelled","
       expect(advisoryCall).toBeDefined();
       expect(JSON.parse(advisoryCall![1]!.body as string)).toEqual({question:"fixture question",answer:"最终答案"});
     } else expect(advisoryCall).toBeUndefined();
-    const chatCall = calls.find(call => call[0] === "/api/chat");
+    const chats = calls.filter(call => call[0] === "/api/chat");
+    expect(chats).toHaveLength(1);
+    const chatCall = chats[0];
+    expect(JSON.parse(chatCall[1]!.body as string).model).toBe("alternate");
+    expect(captured.props!.messages.at(-1)?.modelId).toBe("alternate");
     expect(JSON.stringify(chatCall)).not.toContain("实时思考片段");
     if (shouldAudit) {
       const chatCount = calls.filter(call => call[0] === "/api/chat").length;

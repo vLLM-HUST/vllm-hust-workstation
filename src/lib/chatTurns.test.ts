@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { answerRows, pendingChoice, selectAnswer, selectedPath, speed, perTokenMs, timings } from "./comparison";
+import { selectedPath, speed, perTokenMs, timings } from "./chatTurns";
 import { profilesFor, discoverProfile } from "./chatProfile";
 import { decodeChatSession, encodeChatSession } from "./chatSession";
 import type { Message } from "@/types";
@@ -10,14 +10,20 @@ const replies:Message[]=[
  {role:"assistant",id:"b",timestamp:3,content:"第二种",comparison:"u",modelId:"m2",completionStatus:"completed"},
 ];
 
-it("does not send both answers and keeps the selected path on reload",()=>{
-  expect(answerRows(replies)).toHaveLength(2);
-  expect(pendingChoice(replies)).toBe(true);
-  const picked=selectAnswer(replies,replies[2]);
-  expect(pendingChoice(picked)).toBe(false);
-  const saved=decodeChatSession(encodeChatSession(picked)).messages;
+it("retains old replies and sends only the previously chosen one",()=>{
+  const saved=decodeChatSession(encodeChatSession([replies[0],replies[1],{...replies[2],chosen:true}])).messages;
+  expect(saved).toHaveLength(3);
   expect(selectedPath(saved).map(m=>m.content)).toEqual(["问题","第二种"]);
-  expect(selectedPath(selectAnswer(saved,replies[1])).at(-1)?.modelId).toBe("m1");
+});
+it("allows a follow-up without including any unselected historical reply",()=>{
+  const restored=decodeChatSession(encodeChatSession(replies)).messages;
+  const followUp={...replies[0],id:"next",content:"追问"};
+  expect(selectedPath([...restored,followUp]).map(m=>m.content)).toEqual(["问题","追问"]);
+});
+it("keeps ordinary replies across a model switch",()=>{
+  const ordinary=replies.map(m=>({...m,comparison:undefined}));
+  const chat=[ordinary[0],ordinary[1],{...ordinary[0],id:"new"},ordinary[2]];
+  expect(selectedPath(chat)).toEqual(chat);
 });
 it("retains completed siblings if the tab closes mid-stream",()=>{
   const saved=decodeChatSession(encodeChatSession([...replies.slice(0,2),{...replies[2],completionStatus:undefined}],true)).messages;

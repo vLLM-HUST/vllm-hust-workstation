@@ -1,11 +1,11 @@
-import { speed } from "@/lib/comparison";
+import { speed } from "@/lib/chatTurns";
 import { modelDisplayName } from "@/lib/modelDisplay";
 import type { Message } from "@/types";
 import { BarChart3 } from "lucide-react";
 
 export default function ReplyStats({msg}:{msg:Message}) {
   const ms=(value?:number)=>value==null?"—":value+" ms";
-  return <details className="desk-stats" open={!!msg.comparison}>
+  return <details className="desk-stats">
     <summary><BarChart3 size={14}/>推理详情</summary>
     <dl>
       <dt>发送模型</dt><dd>{msg.modelId?modelDisplayName(msg.modelId):"未记录"}</dd>
