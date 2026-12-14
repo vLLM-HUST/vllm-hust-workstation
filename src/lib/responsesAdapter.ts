@@ -119,7 +119,27 @@ export function extractResponsesStreamDelta(payload: unknown): ResponsesTextFiel
   return { content: "", reasoning: "" };
 }
 
+/** An absent or inconsistent response identity must never become the requested ID. */
+export class ReportedModel {
+  private seen = "";
+  private conflict = false;
+  observe(payload: unknown) {
+    if (!isRecord(payload)) return;
+    for (const id of [payload.model, isRecord(payload.response) ? payload.response.model : undefined]) {
+      if (id === undefined || id === null || id === "") continue;
+      if (typeof id !== "string" || id.length > 256 || !id.trim() || id.trim() !== id ||
+          (this.seen && this.seen !== id)) {
+        this.conflict = true;
+      } else {
+        this.seen = id;
+      }
+    }
+  }
+  get value() { return this.conflict ? "" : this.seen; }
+}
+
 export function responseModel(payload: unknown): string {
-  if (!isRecord(payload) || !isRecord(payload.response)) return "";
-  return typeof payload.response.model === "string" ? payload.response.model : "";
+  const identity = new ReportedModel();
+  identity.observe(payload);
+  return identity.value;
 }

@@ -58,6 +58,7 @@ it("SSR and pre-probe hydration show neither stale model nor an offline verdict"
   expect(html).toContain("正在连接推理服务");
   expect(html).not.toContain("GLM-4-32B");
   expect(html).not.toContain("推理服务暂时离线");
+  expect(html).toContain("深度思考：已关闭");
   host.innerHTML = html;
   await act(async () => { root = hydrateRoot(host, <WorkstationClient config={config} />); });
   expect(host.textContent).toContain("正在连接推理服务");

@@ -94,7 +94,7 @@ describe("Responses API chat adapter", () => {
     const upstream = events.map(event => `data: ${JSON.stringify(event)}\n\n`).join("");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(upstream)));
 
-    const text = await (await POST(request())).text();
+    const text = await (await POST(request(true, { enable_thinking: true }))).text();
     expect(text).not.toContain("内部分析");
     expect(text).not.toContain("</thin");
     const payloads = text.split("\n").filter(line => line.startsWith("data: {"))
@@ -262,6 +262,13 @@ describe("Responses API chat adapter", () => {
 });
 
 describe("chat search context injection", () => {
+  it("does not run search for a text-only route on the Workstation bridge", async () => {
+    vi.stubEnv("WORKSTATION_BRIDGE_TEXT_DEFAULT", "1");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({status:"completed",output_text:"ok"})));
+    const result = await POST(request(false, { model: "Intern-S2-Preview", web_search: true }));
+    expect(result.status).toBe(200);
+    expect(webSearch.getWebSearchContext).not.toHaveBeenCalled();
+  });
   const question = "请只用一句中文回答：天空为什么是蓝色？";
 
   it("leaves the original question untouched when retrieval has no relevant result", async () => {
@@ -334,4 +341,35 @@ describe("chat search context injection", () => {
       content: `${context}\n用户问题：${question}`,
     });
   });
+});
+
+it.each([
+  [{model:"actual"}, "actual"],
+  [{response:{model:"actual"}}, "actual"],
+  [{}, undefined],
+  [{model:"first", response:{model:"other"}}, undefined],
+] as const)("does not substitute the requested model for a JSON reply %#", async (meta, expected) => {
+  const payload = {...meta, status:"completed", output:[{type:"message", content:[{type:"output_text", text:"ok"}]}]};
+  vi.stubGlobal("fetch",vi.fn().mockResolvedValue(Response.json(payload)));
+  const body = await (await POST(request(false))).json();
+  expect(body.model).toBe(expected);
+});
+
+it.each([
+  ["actual", "actual", "actual"],
+  [undefined, "late", "late"],
+  [undefined, undefined, undefined],
+  ["first", "other", undefined],
+])("only labels a consistent streaming identity %#", async (first, last, expected) => {
+  const events = [
+    {type:"response.created", response:{model:first}},
+    {type:"response.output_text.delta",delta:"ok"},
+    {type:"response.completed",response:{status:"completed",model:last}},
+  ];
+  vi.stubGlobal("fetch",vi.fn().mockResolvedValue(new Response(
+    events.map(e => "data: " + JSON.stringify(e) + "\n\n").join(""))));
+  const body = await (await POST(request(true))).text();
+  expect(body).not.toContain("Qwen/Qwen3.8-27B");
+  if (expected) expect(body).toContain('"model":"' + expected + '"');
+  else expect(body).not.toContain('"model":');
 });

@@ -124,7 +124,11 @@ function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMe
             : "workspace-message-assistant rounded-tl-sm"
         )}
       >
-        {!isUser && msg.modelId && <strong className="desk-by" title="发送时选择的模型">{modelDisplayName(msg.modelId)}</strong>}
+        {!isUser && (msg.actualModel || msg.modelId) && <strong className="desk-by"
+          title={msg.actualModel ? "接口返回模型 " + msg.actualModel + (msg.modelId ? " · 发送时选择 " + msg.modelId : "") : "发送时选择的模型，接口尚未确认"}>
+          {msg.actualModel ? modelDisplayName(msg.actualModel) : "已选 " + modelDisplayName(msg.modelId ?? "")}
+          {msg.actualModel && msg.modelId && msg.actualModel !== msg.modelId && "（与所选模型不符）"}
+        </strong>}
         {waitingForAnswer && (
           <div role="status" className="app-text-secondary flex min-h-6 items-center gap-2 text-sm">
             <span>{(msg.thinking ?? thinkingEnabled) ? "正在思考" : "正在生成"}</span>

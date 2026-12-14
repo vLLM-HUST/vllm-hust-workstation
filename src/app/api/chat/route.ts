@@ -11,12 +11,14 @@ import {
 import { NextRequest } from "next/server";
 import type { SearchResult } from "@/types";
 import { ChatSseDecoder, classifyCompletion } from "@/lib/chatStream";
+import { plainTextRoute } from "@/lib/liveChatModel";
 import { buildResponsesRequest } from "@/lib/chatRequest";
 import {
   extractResponsesStreamDelta,
   extractResponsesText,
   hasResponsesReasoning,
   ImplicitThinkingFilter,
+  ReportedModel,
   responseModel,
   responsesTerminal,
   chatUsage,
@@ -32,7 +34,7 @@ const THINKING_BUDGET_SYSTEM_PROMPT =
 export async function POST(req: NextRequest) {
   const body = await req.json();
   const { messages, model, stream = true } = body;
-  const doSearch = Boolean(body.web_search);
+  const doSearch = Boolean(body.web_search) && !plainTextRoute(model);
   const encoder = new TextEncoder();
 
   let searchResults: SearchResult[] = [];
@@ -153,7 +155,7 @@ export async function POST(req: NextRequest) {
       return Response.json({
         id: payload?.id,
         object: "chat.completion",
-        model: payload?.model || model,
+        model: responseModel(payload) || undefined,
         choices: [
           {
             index: 0,
@@ -188,7 +190,7 @@ export async function POST(req: NextRequest) {
     const sse = new ChatSseDecoder();
     let generatedText = "";
     let generatedReasoning = "";
-    let routedModel = model;
+    const identity = new ReportedModel();
     let finalized = false;
     let terminal: ResponsesTerminal | null = null;
     let cancelled = false;
@@ -223,8 +225,7 @@ export async function POST(req: NextRequest) {
         const processEvents = (text: string, eof = false) => {
           for (const event of sse.push(text, eof)) {
             if (event.kind !== "payload") continue;
-            const discoveredModel = responseModel(event.payload);
-            if (discoveredModel) routedModel = discoveredModel;
+            identity.observe(event.payload);
             const end = responsesTerminal(event.payload, true);
             if (end) {
               if (terminal) throw new Error("duplicate upstream terminal event");
@@ -247,7 +248,7 @@ export async function POST(req: NextRequest) {
             }
             generatedText += delta.content;
             generatedReasoning += delta.reasoning;
-            send({ id: "ws-responses-proxy", object: "chat.completion.chunk", model: routedModel,
+            send({ id: "ws-responses-proxy", object: "chat.completion.chunk",
               choices: [{ index: 0, delta, finish_reason: null }] });
           }
         };
@@ -266,7 +267,7 @@ export async function POST(req: NextRequest) {
               processEvents(decoder.decode(), true);
               const finishReason = terminal?.finishReason ?? "incomplete";
               const completion = classifyCompletion(generatedText, finishReason, terminal !== null);
-              send({ id: "ws-responses-proxy", object: "chat.completion.chunk", model: routedModel,
+              send({ id: "ws-responses-proxy", object: "chat.completion.chunk", model: identity.value || undefined,
                 choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
                 usage: chatUsage(terminal?.usage), completion });
               controller.enqueue(encoder.encode("data: [DONE]\n\n"));
