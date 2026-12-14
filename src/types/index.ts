@@ -3,6 +3,11 @@ export interface Message {
   role: "user" | "assistant" | "system";
   content: string;
   timestamp: number;
+  modelId?: string;
+  actualModel?: string;
+  durationMs?: number;
+  thinking?: boolean;
+  inputTokens?: number;
   tokensUsed?: number;
   latencyMs?: number;
   reasoning?: string;
@@ -148,6 +153,8 @@ export interface MetricsSnapshot {
   gpuMemTotalGb: number;
   uptimeSeconds: number;
   totalRequestsServed: number;
+  latencyKind?: "gateway24h" | "upstream" | "local";
+  throughputKind?: "platform" | "estimated";
   avgLatencyMs: number;
   modelName: string;
   backendType: string;

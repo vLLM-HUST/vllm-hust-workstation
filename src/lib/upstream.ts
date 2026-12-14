@@ -1,5 +1,6 @@
 import { SERVER_CONFIG } from "@/lib/config";
 import { getServerApiKey } from "@/lib/runtimeSecret";
+import { discoverProfile, type Profiles } from "./chatProfile";
 import type { MetricsSnapshot } from "@/types";
 
 export type UpstreamProbeResult = {
@@ -10,6 +11,7 @@ export type UpstreamProbeResult = {
 
 export type UpstreamModelsProbe = UpstreamProbeResult & {
   ids: string[];
+  profiles?: Profiles;
 };
 
 export type UpstreamEngineProbeState = "healthy" | "unhealthy" | "unsupported" | "unreachable";
@@ -83,6 +85,9 @@ export async function fetchUpstreamModels(timeoutMs = 3000): Promise<UpstreamMod
     return {
       reachable: true,
       ids: Array.from(new Set(ids)),
+      profiles: Object.fromEntries((Array.isArray(data?.data) ? data.data : [])
+        .filter((item: { id?: string }) => typeof item?.id === "string")
+        .map((item: Record<string, unknown>) => [item.id, discoverProfile(item)])),
       status: res.status,
       durationSeconds,
     };

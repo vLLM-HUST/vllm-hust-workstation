@@ -7,6 +7,8 @@ import { useChatSession } from "./useChatSession";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { requestAnswerAdvisory } from "@/lib/answerAdvisory";
 import Header from "@/components/Header";
+import { ChatBar } from "./ChatModels";
+import type { Profiles } from "@/lib/chatProfile";
 import WorkspaceRail from "./WorkspaceRail";
 import ChatPanel from "@/components/ChatPanel";
 import MetricsDashboard from "@/components/MetricsDashboard";
@@ -113,6 +115,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
 
   const [loading, setLoading] = useState(false);
   const { messages, setMessages, notice: sessionNotice } = useChatSession(loading);
+  const [profiles, setProfiles] = useState<Profiles>({});
   const [models, setModels] = useState<string[]>([]);
   const [model, setModel] = useState("");
   const [serviceStatus, setServiceStatus] = useState<ServiceProbeStatus>("checking");
@@ -194,11 +197,16 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         if (cancelled) return;
         const ids: string[] = (data?.data ?? []).map((m: { id: string }) => m.id);
         if (ids.length > 0) {
+          setProfiles(data.profiles ?? {});
           setModels(ids);
           setModel((prev) => {
             if (prev && ids.includes(prev)) {
               return prev;
             }
+            try {
+              const saved = sessionStorage.getItem("ws.chat.model");
+              if (saved && ids.includes(saved)) return saved;
+            } catch { /* Tab-only preference is optional. */ }
             return ids[0];
           });
         } else {
@@ -315,6 +323,11 @@ export default function WorkstationClient({ config, children }: { config: AppCon
     auditMessage(id, question.content, message.content, true);
   }, [messages, loading, auditMessage, setMessages]);
 
+  const chooseModel = (id: string) => {
+    if (!models.includes(id)) return;
+    setModel(id);
+    try { sessionStorage.setItem("ws.chat.model",id); } catch { /* Storage unavailable */ }
+  };
   const handleSend = useCallback(
     async (text: string) => {
       if (!model.trim() || !models.includes(model)) return;
@@ -341,7 +354,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
 
       setMessages((prev) => [
         ...prev,
-        { id: assistantId, role: "assistant", content: "", timestamp: Date.now() },
+        { id: assistantId, role: "assistant", modelId: model, thinking: thinkingEnabled && profiles[model]?.thinking !== false, content: "", timestamp: Date.now() },
       ]);
       setSearchResults([]);
       setSearchQuery(text);
@@ -366,7 +379,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: history, model, stream: true, web_search: webSearch, enable_thinking: thinkingEnabled }),
+          body: JSON.stringify({ messages: history, model, stream: true, web_search: webSearch, enable_thinking: thinkingEnabled && profiles[model]?.thinking !== false, max_tokens: profiles[model]?.output }),
           signal: ctrl.signal,
         });
 
@@ -523,7 +536,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         }
       }
     },
-    [messages, model, models, webSearch, thinkingEnabled, setMessages, auditMessage]
+    [messages, model, models, profiles, webSearch, thinkingEnabled, setMessages, auditMessage]
   );
 
   const handleStop = useCallback(() => {
@@ -534,6 +547,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
   const displayedServiceStatus: ServiceProbeStatus = provenanceChecked && modelsChecked
     ? (model && models.includes(model) ? serviceStatus : "offline") : "checking";
   const displayedModel = displayedServiceStatus === "online" ? model : "";
+  const picker = {current: displayedModel, ids: displayedModel ? models : [], profiles, onPick: chooseModel};
 
   return (
     <div className="app-shell ws-app flex h-screen flex-col overflow-hidden">
@@ -544,7 +558,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         model={displayedModel}
         models={models}
         liveModelSwitchSupported={liveModelSwitchSupported}
-        onModelChange={setModel}
+        onModelChange={chooseModel}
         onOpenModelHub={() => setModelHubOpen(true)}
         onOpenAgentLab={() => setAgentLabOpen(true)}
         onOpenMetrics={() => { setPanelOpen(false); setMetricsOpen(true); }}
@@ -555,7 +569,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
       />
       <div className="relative flex flex-1 min-h-0 min-w-0 overflow-hidden">
         <WorkspaceRail path={path} model={displayedModel} models={models} status={displayedServiceStatus}
-          canSwitch={liveModelSwitchSupported} onModelChange={setModel} metrics={metrics}
+          canSwitch={liveModelSwitchSupported} onModelChange={chooseModel} metrics={metrics}
           onHub={() => setModelHubOpen(true)} onLab={() => setAgentLabOpen(true)}
           onMetrics={() => { setPanelOpen(false); setMetricsOpen(true); }}
         />
@@ -568,7 +582,9 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         />
         {/* Keep one composer and one set of service probes across all routes. */}
         <main hidden={!inChat} className="ws-chat-pane">
+          <ChatBar picker={picker} onHub={()=>setModelHubOpen(true)}/>
           <ChatPanel
+            profile={profiles[model]}
             sessionNotice={sessionNotice}
             onImportMessages={imported => setMessages(previous => [...previous, ...imported])}
             onAuditMessage={handleAuditMessage}
@@ -601,7 +617,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
           models={models}
           liveModelSwitchSupported={liveModelSwitchSupported}
           serviceStatus={displayedServiceStatus}
-          onModelChange={setModel}
+          onModelChange={chooseModel}
           open={metricsOpen}
           onClose={() => setMetricsOpen(false)}
           runtimeProvenance={runtimeProvenance}
@@ -661,6 +677,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         ) : null}
       </footer>
       <ModelHubModal
+        picker={picker}
         open={modelHubOpen}
         currentModel={displayedModel}
         onClose={() => setModelHubOpen(false)}

@@ -5,6 +5,7 @@ import "katex/dist/katex.min.css";
 import { getAppConfig } from "@/lib/config";
 
 import "./workspace.css";
+import "./conversation.css";
 
 const themeInitializer = `(() => {
   try {

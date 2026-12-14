@@ -243,17 +243,17 @@ export default function MetricsDashboard({
         <div className="grid grid-cols-2 gap-2">
         <StatCard
           icon={<Zap size={14} />}
-          label="吞吐率"
+          label={s?.throughputKind === "estimated" ? "最近请求 · 估算吞吐" : "平台吞吐率"}
           value={s ? s.tokensPerSecond.toFixed(1) : "—"}
           unit="tok/s"
           color="var(--chart-purple)"
         />
         <StatCard
           icon={<Clock size={14} />}
-          label="首 token 延迟"
-          value={s ? s.avgLatencyMs.toFixed(0) : "—"}
+          label={s?.latencyKind === "gateway24h" ? "网关延迟 · P50" : s?.latencyKind === "local" ? "本进程平均延迟" : "上游报告延迟"}
+          value={s?.avgLatencyMs ? s.avgLatencyMs.toFixed(0) : "—"}
           unit="ms"
-          sub="P50 · 未采集时为 0"
+          sub={s?.latencyKind === "gateway24h" ? "过去 24 小时 · 平台请求" : "平台统计 · 非单次首字"}
           color="var(--chart-blue)"
         />
         <StatCard
@@ -286,7 +286,7 @@ export default function MetricsDashboard({
 
         <div className="grid grid-cols-2 gap-2">
           <MiniChart data={history} dataKey="tps" color="var(--chart-purple)" label="吞吐趋势" />
-          <MiniChart data={history} dataKey="latency" color="var(--chart-blue)" label="延迟趋势" />
+          <MiniChart data={history} dataKey="latency" color="var(--chart-blue)" label="平台请求延迟趋势" />
         </div>
 
         <div className="grid grid-cols-2 gap-2">

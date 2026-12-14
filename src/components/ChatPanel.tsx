@@ -1,4 +1,6 @@
 "use client";
+import { Budget } from "./ChatModels";
+import type { ChatProfile } from "@/lib/chatProfile";
 import HardwareDetails from "./HardwareDetails";
 import { Signal } from "./WorkspaceArt";
 import { modelDisplayName } from "@/lib/modelDisplay";
@@ -28,6 +30,7 @@ import { decodeChatSession, encodeChatSession } from "@/lib/chatSession";
 import { useChatFollow } from "./useChatFollow";
 
 interface ChatPanelProps {
+  profile?: ChatProfile;
   sessionNotice?: string;
   onImportMessages?: (messages: Message[]) => void;
   onAuditMessage?: (id: string) => void;
@@ -102,9 +105,10 @@ function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMe
             : "workspace-message-assistant rounded-tl-sm"
         )}
       >
+        {!isUser && msg.modelId && <strong className="desk-by" title="发送时选择的模型">{modelDisplayName(msg.modelId)}</strong>}
         {waitingForAnswer && (
           <div role="status" className="app-text-secondary flex min-h-6 items-center gap-2 text-sm">
-            <span>{thinkingEnabled ? "正在思考" : "正在生成"}</span>
+            <span>{(msg.thinking ?? thinkingEnabled) ? "正在思考" : "正在生成"}</span>
             <span aria-hidden="true" className="inline-flex gap-1">
               <span className="h-1.5 w-1.5 rounded-full bg-current opacity-60 motion-safe:animate-bounce" />
               <span className="h-1.5 w-1.5 rounded-full bg-current opacity-60 motion-safe:animate-bounce [animation-delay:150ms]" />
@@ -122,7 +126,8 @@ function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMe
         {!isUser && !streaming && msg.content.trim() && <AnswerAdvisory advisory={msg.advisory} requested={msg.advisoryRequested} />}
         {!isUser && !streaming && msg.content.trim() && onAuditMessage
           && (!msg.completionStatus || msg.completionStatus === "completed") && <button
-            className="mt-2 text-xs opacity-70 hover:opacity-100 disabled:opacity-40"
+            data-math={/\$[^$]+\$|\\[([]|[=∑∫√]/.test(msg.content) || msg.advisoryRequested === true}
+            className="desk-check mt-2 text-xs opacity-70 hover:opacity-100 disabled:opacity-40"
             disabled={msg.advisoryRequested && msg.advisory?.status === "pending"}
             onClick={() => onAuditMessage(msg.id)}
           >{msg.advisoryRequested && msg.advisory?.status !== "pending" ? "重新检查公式" : "检查公式"}</button>}
@@ -166,6 +171,7 @@ const examples = [
 const exampleIcons = [BarChart3, Code2, FlaskConical];
 
 export default function ChatPanel({
+  profile = {},
   sessionNotice,
   onImportMessages,
   onAuditMessage,
@@ -267,10 +273,11 @@ export default function ChatPanel({
             style={{ minHeight: "24px", maxHeight: "180px" }}
           />
           <div className="ws-actions">
+            {profile.thinking === false ? <span className="desk-limit" title="此服务未启用深度思考">文本模式{profile.output && " · 最多 "+profile.output+" tokens"}</span> :
             <button type="button" className="ws-mode" onClick={onToggleThinking}
               title={thinkingEnabled ? "深度思考：已开启" : "深度思考：已关闭"} aria-pressed={thinkingEnabled}>
               <Lightbulb size={16} />深度思考
-            </button>
+            </button>}
             {searchEnabled && <button type="button" className="ws-mode" onClick={onToggleWebSearch}
               title={webSearch ? "联网搜索：已开启" : "联网搜索：已关闭"} aria-pressed={webSearch}>
               <Globe size={16} />联网搜索
@@ -315,7 +322,7 @@ export default function ChatPanel({
             )}
               </div>
             </details>
-            <span className="ws-keys">Enter 发送 · Shift + Enter 换行</span>
+            <Budget draft={input} messages={messages} profile={profile}/>
             <button
               onClick={loading ? onStop : handleSend}
               aria-label={loading ? "停止生成" : "发送消息"}
