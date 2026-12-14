@@ -1,5 +1,5 @@
 "use client";
-import { selectedPath } from "@/lib/chatTurns";
+import { answerRows, pendingChoice, selectedPath } from "@/lib/comparison";
 import ReplyStats from "./ReplyStats";
 import { includesImages, plainText, supported, type Attachment } from "@/lib/attachments";
 import { readAttachment } from "@/lib/readAttachment";
@@ -35,6 +35,8 @@ import { decodeChatSession, encodeChatSession } from "@/lib/chatSession";
 import { useChatFollow } from "./useChatFollow";
 
 interface ChatPanelProps {
+  other?: string;
+  onChoose?: (m:Message)=>void;
   onRate?: (id:string)=>void;
   draft?: string;
   onDraft?: (s:string)=>void;
@@ -122,9 +124,6 @@ function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMe
             : "workspace-message-assistant rounded-tl-sm"
         )}
       >
-        {!isUser && msg.comparison && !msg.chosen && (
-          <small className="desk-hint">历史备选回答，不计入后续对话</small>
-        )}
         {!isUser && msg.modelId && <strong className="desk-by" title="发送时选择的模型">{modelDisplayName(msg.modelId)}</strong>}
         {waitingForAnswer && (
           <div role="status" className="app-text-secondary flex min-h-6 items-center gap-2 text-sm">
@@ -230,7 +229,7 @@ const examples = [
 const exampleIcons = [BarChart3, Code2, FlaskConical];
 
 export default function ChatPanel({
-  picker, onRevise, draft, onDraft, onRate, onBranch, onCompact,
+  picker, onRevise, draft, onDraft, other, onChoose, onRate, onBranch, onCompact,
   profile = {},
   sessionNotice,
   onImportMessages,
@@ -254,7 +253,10 @@ export default function ChatPanel({
   const online = serviceStatus === "online";
   const checking = serviceStatus === "checking";
   const empty = messages.length === 0;
-  const lastModel = messages.at(-1)?.modelId;
+  const waiting = !loading && pendingChoice(messages);
+  const lastModel=messages.at(-1)?.modelId;
+  const mixed = !!other && picker?.profiles[other]?.thinking===false;
+  const rows = answerRows(messages);
   const [exampleIndex, setExampleIndex] = useState(0);
   const [localInput, setLocalInput] = useState("");
   const input = draft ?? localInput;
@@ -275,7 +277,8 @@ export default function ChatPanel({
   const [reading,setReading]=useState(false);
   const [fileError,setFileError]=useState("");
   const fileInput=useRef<HTMLInputElement>(null);
-  const incompatible = includesImages([...selectedPath(messages),{files}]) && !profile.vision;
+  const vision=profile.vision && (!other || !!picker?.profiles[other]?.vision);
+  const incompatible = includesImages([...selectedPath(messages),{files}]) && !vision;
   const [importError, setImportError] = useState("");
   const importRef = useRef<HTMLInputElement>(null);
   const follow = useChatFollow(messages, messages.length === 0);
@@ -283,12 +286,12 @@ export default function ChatPanel({
 
   const handleSend = useCallback(() => {
     const text = input.trim() || (files.length ? "请分析所附文件。" : "");
-    if (!text || incompatible || reading || loading || !model.trim() || !online) return;
+    if (!text || incompatible || reading || waiting || loading || !model.trim() || !online) return;
     setInput("");
     if (textareaRef.current) textareaRef.current.style.height = "auto";
     onSend(text,files.length?files:undefined);
     setFiles([]); setFileError("");
-  }, [input, incompatible, reading, files, loading, onSend, model, online, setInput]);
+  }, [input, incompatible, reading, files, waiting, loading, onSend, model, online, setInput]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
@@ -315,12 +318,20 @@ export default function ChatPanel({
       <div ref={follow.viewport} role="region" aria-label="对话记录" hidden={empty}
         className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6" onScroll={follow.onScroll}>
         <div ref={follow.content} className="mx-auto max-w-4xl space-y-5">
-          {messages.map((msg, index) => (
-            <MessageBubble key={msg.id} msg={msg} controls={{picker,onRevise,onRate,onBranch}}
-              busy={loading} accentColor={accentColor} onAuditMessage={onAuditMessage}
-              thinkingEnabled={thinkingEnabled}
-              streaming={loading && msg.role === "assistant" && index === messages.length - 1 && !msg.completionStatus}/>
-          ))}
+          {rows.map((row,index)=>{
+            const latest=index===rows.length-1;
+            const paired=row.length>1;
+            return <div key={row[0].id} className={paired?"desk-pair":""}>
+              {row.map(msg=><div key={msg.id} className={paired?"desk-column":""} data-chosen={msg.chosen}>
+                <MessageBubble msg={msg} controls={{picker,onRevise,onRate,onBranch}} busy={loading} accentColor={accentColor}
+                  onAuditMessage={onAuditMessage} thinkingEnabled={thinkingEnabled}
+                  streaming={loading && msg.role==="assistant" && latest && !msg.completionStatus}/>
+                {paired && (latest || msg.chosen) && <button className="desk-btn" aria-pressed={!!msg.chosen}
+                  disabled={!latest||loading||!msg.content.trim()||!["completed","truncated"].includes(msg.completionStatus||"")}
+                  onClick={()=>onChoose?.(msg)}>{msg.chosen?"已采用":"采用此回答继续"}</button>}
+              </div>)}
+            </div>;
+          })}
         </div>
       </div>
 
@@ -330,9 +341,10 @@ export default function ChatPanel({
           <button type="button" onClick={follow.latest} className="app-control inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs shadow-sm"><ArrowDown size={13} />{follow.unread ? "有新内容 · 回到最新" : "回到最新"}</button>
           <span role="status" className="sr-only">{follow.unread ? "有新回答内容，可点击回到最新" : ""}</span>
         </div>}
-        {!loading && lastModel && model && lastModel !== model && (
-          <p className="desk-hint" role="status">下一条由 {modelDisplayName(model)} 回答，沿用当前对话。</p>
-        )}
+        {waiting ? <p role="status" className="desk-hint">选择一份回答后继续对话，另一份仍会保留。</p>
+          : !other && !loading && lastModel && model && lastModel!==model ?
+            <p className="desk-hint" role="status">下一条由 {modelDisplayName(model)} 回答，沿用当前对话。</p>
+          : other && <p className="desk-hint">同题对比 · 仅发送相同的对话内容，暂停联网搜索。两路按各自服务限制生成。</p>}
         {(fileError || incompatible) && <p role="alert" className="desk-hint">{incompatible?"当前会话有图片，请切换到支持图片的模型或新建对话。":fileError}</p>}
         <div className="workspace-composer">
           {!!files.length && <div className="desk-files">{files.map((file,i)=><button key={i}
@@ -367,7 +379,7 @@ export default function ChatPanel({
               } catch(e){setFileError(e instanceof Error?e.message:"读取文件失败");}
               finally {setReading(false);}
             }}/>
-            {profile.thinking === false ? <span className="desk-limit" title="此服务未启用深度思考">文本模式{profile.output && <> · <span className="desk-units">最多 </span>{profile.output} tokens</>}</span> :
+            {mixed || profile.thinking === false ? <span className="desk-limit" title="此服务未启用深度思考">文本模式{!other && profile.output && <> · <span className="desk-units">最多 </span>{profile.output} tokens</>}</span> :
             <button type="button" className="ws-mode" onClick={onToggleThinking}
               title={thinkingEnabled ? "深度思考：已开启" : "深度思考：已关闭"} aria-pressed={thinkingEnabled}>
               <Lightbulb size={16} />深度思考
@@ -418,13 +430,13 @@ export default function ChatPanel({
               </div>
             </details>
             <Budget draft={plainText({content:input,files})} messages={selectedPath(messages)} profile={profile}>
-              {onCompact && messages.length>0 && <button className="desk-btn" disabled={loading}
+              {onCompact && messages.length>0 && <button className="desk-btn" disabled={loading||waiting}
                 onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");onCompact();}}>压缩上下文</button>}
             </Budget>
             <button
               onClick={loading ? onStop : handleSend}
               aria-label={loading ? "停止生成" : "发送消息"}
-              disabled={!loading && (reading || incompatible || (!files.length && !input.trim()) || serviceStatus !== "online" || !model.trim())}
+              disabled={!loading && (waiting || reading || incompatible || (!files.length && !input.trim()) || serviceStatus !== "online" || !model.trim())}
               className="ws-send"
               title={loading ? "停止生成" : online ? "发送消息" : "连接推理服务后即可发送"}
             >
