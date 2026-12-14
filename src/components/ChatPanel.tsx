@@ -1,5 +1,7 @@
 "use client";
-import { Pencil, Repeat2, RotateCw, FileDown } from "lucide-react";
+import { answerRows, pendingChoice, selectedPath } from "@/lib/comparison";
+import ReplyStats from "./ReplyStats";
+import { ThumbsUp, Pencil, Repeat2, RotateCw, FileDown } from "lucide-react";
 import { Budget, type PickerProps } from "./ChatModels";
 import type { ChatProfile } from "@/lib/chatProfile";
 import HardwareDetails from "./HardwareDetails";
@@ -31,6 +33,9 @@ import { decodeChatSession, encodeChatSession } from "@/lib/chatSession";
 import { useChatFollow } from "./useChatFollow";
 
 interface ChatPanelProps {
+  other?: string;
+  onChoose?: (m:Message)=>void;
+  onRate?: (id:string)=>void;
   draft?: string;
   onDraft?: (s:string)=>void;
   picker?: PickerProps;
@@ -76,7 +81,7 @@ function CopyButton({ text }: { text: string }) {
 }
 
 function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMessage, controls, busy }: {
-  controls:Pick<ChatPanelProps,"picker"|"onRevise">;
+  controls:Pick<ChatPanelProps,"picker"|"onRevise"|"onRate">;
   busy:boolean;
   msg: Message; accentColor: string; streaming: boolean; thinkingEnabled: boolean;
   onAuditMessage?: (id: string) => void;
@@ -180,6 +185,8 @@ function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMe
                 {picker.ids.filter(id=>id!==msg.modelId).map(id=><option value={id} key={id}>{modelDisplayName(id)}</option>)}
               </select>
             </label>}
+            {msg.content && controls.onRate && <button aria-pressed={!!msg.helpful} aria-label="有帮助" title="有帮助 · 本机标记"
+              onClick={()=>controls.onRate?.(msg.id)}><ThumbsUp size={14}/></button>}
             {!!msg.content && <button title="导出 Markdown" aria-label="导出 Markdown" onClick={()=>{
               const link=document.createElement("a");
               link.href=URL.createObjectURL(new Blob([msg.content],{type:"text/markdown"}));
@@ -187,6 +194,7 @@ function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMe
             }}><FileDown size={15}/></button>}
           </>}
         </div>
+        {!isUser && !streaming && msg.durationMs!=null && <ReplyStats msg={msg}/>}
       </div>
     </div>
   );
@@ -210,7 +218,7 @@ const examples = [
 const exampleIcons = [BarChart3, Code2, FlaskConical];
 
 export default function ChatPanel({
-  picker, onRevise, draft, onDraft,
+  picker, onRevise, draft, onDraft, other, onChoose, onRate,
   profile = {},
   sessionNotice,
   onImportMessages,
@@ -234,6 +242,9 @@ export default function ChatPanel({
   const online = serviceStatus === "online";
   const checking = serviceStatus === "checking";
   const empty = messages.length === 0;
+  const waiting = !loading && pendingChoice(messages);
+  const mixed = !!other && picker?.profiles[other]?.thinking===false;
+  const rows = answerRows(messages);
   const [exampleIndex, setExampleIndex] = useState(0);
   const [localInput, setLocalInput] = useState("");
   const input = draft ?? localInput;
@@ -257,11 +268,11 @@ export default function ChatPanel({
 
   const handleSend = useCallback(() => {
     const text = input.trim();
-    if (!text || loading || !model.trim() || !online) return;
+    if (!text || waiting || loading || !model.trim() || !online) return;
     setInput("");
     if (textareaRef.current) textareaRef.current.style.height = "auto";
     onSend(text);
-  }, [input, loading, onSend, model, online, setInput]);
+  }, [input, waiting, loading, onSend, model, online, setInput]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
@@ -288,11 +299,20 @@ export default function ChatPanel({
       <div ref={follow.viewport} role="region" aria-label="对话记录" hidden={empty}
         className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6" onScroll={follow.onScroll}>
         <div ref={follow.content} className="mx-auto max-w-4xl space-y-5">
-          {messages.map((msg, index) => (
-            <MessageBubble key={msg.id} msg={msg} controls={{picker,onRevise}} busy={loading} accentColor={accentColor}
-              onAuditMessage={onAuditMessage} thinkingEnabled={thinkingEnabled}
-              streaming={loading && msg.role === "assistant" && index === messages.length - 1} />
-          ))}
+          {rows.map((row,index)=>{
+            const latest=index===rows.length-1;
+            const paired=row.length>1;
+            return <div key={row[0].id} className={paired?"desk-pair":""}>
+              {row.map(msg=><div key={msg.id} className={paired?"desk-column":""} data-chosen={msg.chosen}>
+                <MessageBubble msg={msg} controls={{picker,onRevise,onRate}} busy={loading} accentColor={accentColor}
+                  onAuditMessage={onAuditMessage} thinkingEnabled={thinkingEnabled}
+                  streaming={loading && msg.role==="assistant" && latest && !msg.completionStatus}/>
+                {paired && (latest || msg.chosen) && <button className="desk-btn" aria-pressed={!!msg.chosen}
+                  disabled={!latest||loading||!msg.content.trim()||!["completed","truncated"].includes(msg.completionStatus||"")}
+                  onClick={()=>onChoose?.(msg)}>{msg.chosen?"已采用":"采用此回答继续"}</button>}
+              </div>)}
+            </div>;
+          })}
         </div>
       </div>
 
@@ -302,6 +322,8 @@ export default function ChatPanel({
           <button type="button" onClick={follow.latest} className="app-control inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs shadow-sm"><ArrowDown size={13} />{follow.unread ? "有新内容 · 回到最新" : "回到最新"}</button>
           <span role="status" className="sr-only">{follow.unread ? "有新回答内容，可点击回到最新" : ""}</span>
         </div>}
+        {waiting ? <p role="status" className="desk-hint">选择一份回答后继续对话，另一份仍会保留。</p>
+          : other && <p className="desk-hint">同题对比 · 仅发送相同的对话内容，暂停联网搜索。两路按各自服务限制生成。</p>}
         <div className="workspace-composer">
           <textarea
             ref={textareaRef}
@@ -315,7 +337,7 @@ export default function ChatPanel({
             style={{ minHeight: "24px", maxHeight: "180px" }}
           />
           <div className="ws-actions">
-            {profile.thinking === false ? <span className="desk-limit" title="此服务未启用深度思考">文本模式{profile.output && " · 最多 "+profile.output+" tokens"}</span> :
+            {mixed || profile.thinking === false ? <span className="desk-limit" title="此服务未启用深度思考">文本模式{!other && profile.output && " · 最多 "+profile.output+" tokens"}</span> :
             <button type="button" className="ws-mode" onClick={onToggleThinking}
               title={thinkingEnabled ? "深度思考：已开启" : "深度思考：已关闭"} aria-pressed={thinkingEnabled}>
               <Lightbulb size={16} />深度思考
@@ -364,11 +386,11 @@ export default function ChatPanel({
             )}
               </div>
             </details>
-            <Budget draft={input} messages={messages} profile={profile}/>
+            <Budget draft={input} messages={selectedPath(messages)} profile={profile}/>
             <button
               onClick={loading ? onStop : handleSend}
               aria-label={loading ? "停止生成" : "发送消息"}
-              disabled={!loading && (!input.trim() || serviceStatus !== "online" || !model.trim())}
+              disabled={!loading && (waiting || !input.trim() || serviceStatus !== "online" || !model.trim())}
               className="ws-send"
               title={loading ? "停止生成" : online ? "发送消息" : "连接推理服务后即可发送"}
             >

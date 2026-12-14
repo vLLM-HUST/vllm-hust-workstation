@@ -3,6 +3,9 @@ export interface Message {
   role: "user" | "assistant" | "system";
   content: string;
   timestamp: number;
+  comparison?: string;
+  chosen?: boolean;
+  helpful?: boolean;
   modelId?: string;
   actualModel?: string;
   durationMs?: number;

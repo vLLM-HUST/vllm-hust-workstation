@@ -31,9 +31,11 @@ export function decodeChatSession(text: string): { messages: Message[]; streamin
       }
       if (item[key] !== undefined) message[key] = item[key];
     }
-    for(const key of ["modelId","actualModel"] as const) {
+    for(const key of ["modelId","actualModel","comparison"] as const) {
       if(typeof item[key] === "string" && item[key].length<=512) message[key]=item[key];
     }
+    if(typeof item.chosen==="boolean") message.chosen=item.chosen;
+    if(typeof item.helpful==="boolean") message.helpful=item.helpful;
     if(typeof item.thinking==="boolean") message.thinking=item.thinking;
     if (item.completionStatus !== undefined) {
       if (!statuses.has(item.completionStatus)) throw new Error("会话完成状态无效");
@@ -42,8 +44,13 @@ export function decodeChatSession(text: string): { messages: Message[]; streamin
     return message;
   });
   if (data.streaming && messages.at(-1)?.role === "assistant") {
-    messages[messages.length - 1] = { ...messages.at(-1)!, completionStatus: "interrupted",
-      completionNotice: "上次生成因页面关闭或刷新而中断；已保留收到的内容，未自动重新请求。" };
+    const last=messages.at(-1)!;
+    for(const item of messages) {
+      if(last.comparison ? (last.comparison === item.comparison && !item.completionStatus) : item === last) {
+        item.completionStatus="interrupted";
+        item.completionNotice="上次生成因页面关闭或刷新而中断；已保留收到的内容，未自动重新请求。";
+      }
+    }
   }
   return { messages, streaming: false };
 }
