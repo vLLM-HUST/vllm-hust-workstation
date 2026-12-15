@@ -16,11 +16,14 @@ it.each([["stop","completed",true], ["length","truncated",false], ["cancelled","
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   Object.defineProperty(window,"matchMedia",{configurable:true,value:vi.fn(() => ({matches:false,addEventListener(){},removeEventListener(){}}))});
+  let finishAudit!: (response:Response)=>void;
+  const delayedAudit=new Promise<Response>(resolve=>{finishAudit=resolve;});
   let controller!: ReadableStreamDefaultController<Uint8Array>;
   const stream = new ReadableStream<Uint8Array>({start(value){ controller = value; }});
   const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
   vi.stubGlobal("fetch", vi.fn((url: string) => {
     if (url === "/api/features") return json({advisory:true});
+    if (url === "/api/advisory") return delayedAudit;
     if (url === "/api/chat") return Promise.resolve(new Response(stream));
     if (url === "/api/models") return json({data:[{id:"fixture"}],engineReady:true});
     if (url === "/api/versions") return json({available:false});
@@ -73,6 +76,12 @@ it.each([["stop","completed",true], ["length","truncated",false], ["cancelled","
         .toEqual({question:"原来的追问",answer:"历史原始 $x$"});
       expect(captured.props!.messages.at(-1)).toMatchObject({content:"历史原始 $x$",advisory:{status:"pending"}});
       expect(captured.props!.loading).toBe(false);
+      await act(async()=>captured.props!.onImportMessages([
+        {id:"new-question",role:"user",content:"另一个问题",timestamp:1},
+        {id:"old-answer",role:"assistant",content:"历史原始 $x$",timestamp:2},
+      ]));
+      await act(async()=>{finishAudit(new Response(null,{status:503}));await delayedAudit;});
+      expect(captured.props!.messages.at(-1)?.advisory).toBeUndefined();
     }
   } finally {
     await act(async () => root.unmount()); host.remove();

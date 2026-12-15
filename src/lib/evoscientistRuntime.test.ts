@@ -8,8 +8,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  getEvoScientistIntegrationStatus,
   findExecutableInPath,
   createEvoScientistConfigRoot,
   probeEvoScientistRuntime,
@@ -32,6 +33,7 @@ function executable(filePath: string, body: string): void {
 }
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   process.env = { ...originalEnv };
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -89,4 +91,31 @@ it.skipIf(process.platform === "win32")("does not pass site credentials to the i
   process.env.WORKSTATION_ADMIN_TOKEN="test-only";
   executable(python,'#!/bin/sh\n[ -z "$WORKSTATION_ADMIN_TOKEN" ] && [ "$PYTHONDONTWRITEBYTECODE" = 1 ]\n');
   expect(await probeEvoScientistRuntime(python,workdir)).toBe(true);
+});
+
+it.skipIf(process.platform === "win32")("checks CLI, module imports, pinned model and connectivity independently",async()=>{
+  const dir=tempDir(), cli=join(dir,"EvoSci"),python=join(dir,"python");
+  process.env.WORKSTATION_EVOSCI_WORKDIR=dir;
+  process.env.WORKSTATION_EVOSCI_BIN=cli;
+  process.env.WORKSTATION_EVOSCI_PYTHON_BIN=python;
+  process.env.WORKSTATION_EVOSCI_MODEL="fixed";
+  process.env.VLLM_HUST_API_KEY="test-only";
+  executable(python,"#!/bin/sh\nexit 0\n");
+  const get=vi.fn().mockImplementation(()=>Promise.resolve(Response.json({data:[{id:"fixed"}]})));
+  vi.stubGlobal("fetch",get);
+  expect(await getEvoScientistIntegrationStatus()).toMatchObject({ready:false,unavailableReason:"command"});
+  mkdirSync(join(dir,"EvoScientist/cli"),{recursive:true});
+  writeFileSync(join(dir,"EvoScientist/cli/__init__.py"),"");
+  expect(await getEvoScientistIntegrationStatus()).toMatchObject({ready:true,commandMode:"python-module"});
+  executable(cli,"#!/bin/sh\nexit 1\n");
+  expect(await getEvoScientistIntegrationStatus()).toMatchObject({ready:true,commandMode:"binary"});
+  get.mockResolvedValueOnce(Response.json({data:[{id:"unrelated"}]}));
+  expect(await getEvoScientistIntegrationStatus()).toMatchObject({ready:false,unavailableReason:"model"});
+  get.mockRejectedValueOnce(new Error("offline"));
+  expect(await getEvoScientistIntegrationStatus()).toMatchObject({ready:false,unavailableReason:"backend"});
+  const broken=join(dir,"broken-python");
+  executable(broken,"#!/bin/sh\nexit 1\n");
+  process.env.WORKSTATION_EVOSCI_PYTHON_BIN=broken;
+  expect(await getEvoScientistIntegrationStatus()).toMatchObject({ready:false,unavailableReason:"imports"});
+  expect(get.mock.calls.every(([url])=>String(url).endsWith("/v1/models"))).toBe(true);
 });

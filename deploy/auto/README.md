@@ -115,3 +115,9 @@ python3 scripts/probe_model_switch.py --origin "$ORIGIN" --idle-check "$IDLE" --
 ```
 
 每款各发一轮 JSON 和一轮切换后的 SSE。保留结果中的关联标识供受控查询，禁止附带真实对话。SKIP 表示条件不足，PASS 仅确认响应模型和终态。实际执行身份另用 execution_trace.py 及受信任的实例凭据验证。
+
+### 浏览器回归
+
+隔离构建启动后使用安装了 Playwright Python 和 Chromium 的测试机执行 python scripts/check_chat_ui.py --origin "$CANDIDATE_ORIGIN"。本机 Edge 可加 --channel msedge。只用于受信版本，勿以优化模式运行 Python。测试使用全新上下文，模拟所有聊天、审核与能力接口。1366 和 375 像素下分别验证功能恢复和失效、原文空白、手动检查、键盘取消和保存、模型切换、清除及双模型对比。与真实推理验收分开记录。
+
+发布控制工具须独立审核，排空检查仅在明确查无已建立连接时放行，无法读取套接字表时延后。遇到已隔离的提交应保留失败记录，重新审核修复后的提交。

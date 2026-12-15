@@ -34,11 +34,6 @@ function upstreamIdentity(value: string): string {
   return url.origin + url.pathname.replace(/\/v1\/?$/, "").replace(/\/$/, "");
 }
 
-function sameModel(left: string, right: string): boolean {
-  const normalize = (value: string) => value.trim().toLowerCase().replace(/^.*\//, "");
-  return normalize(left) === normalize(right);
-}
-
 export async function runtimeConfig(): Promise<TargetConfig | null> {
   const file = process.env.WORKSTATION_MOD_RUNTIME_CONFIG?.trim();
   if (!file) return null;
@@ -64,7 +59,8 @@ async function deploymentProfile(file: string | undefined, provenance: Awaited<R
       (info.mode & 0o022) !== 0 || (info.uid !== 0 && info.uid !== processUid)) throw new Error("invalid deployment receipt file");
   const value = JSON.parse(await readFile(file, "utf8")) as { receipts?: unknown[] };
   if (!Array.isArray(value.receipts) || value.receipts.length > 1000) throw new Error("invalid deployment receipt index");
-  const active = [...value.receipts].reverse().find((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object" && (entry as Record<string, unknown>).status === "active"));
+  const matches = value.receipts.filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object" && (entry as Record<string, unknown>).status === "active"));
+  const active = matches.length===1 ? matches[0] : null;
   if (!active || active.schema_version !== "vllm-hust.deployment-receipt/v1" || typeof active.receipt_id !== "string" || !/^deploy-[a-f0-9]{20}$/.test(active.receipt_id) ||
       typeof active.content_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(active.content_sha256) || typeof active.served_model !== "string" ||
       active.engine_commit !== provenance.components.core.commit || active.plugin_commit !== provenance.components.plugin.commit ||
@@ -144,7 +140,7 @@ export async function getModRuntime(administrator: boolean): Promise<ModRuntimeP
     lifecycle: closedLifecycle, mods: [], message: "尚未登记推理实例。", tasks: [] };
   const [provenance, models, broker] = await Promise.all([getRuntimeProvenance(), fetchUpstreamModels(), describeHostTarget(config.target.id)]);
   const receiptProfile = await deploymentProfile(process.env.WORKSTATION_DEPLOYMENT_RECEIPT_FILE?.trim(), provenance).catch(() => undefined);
-  const profile = receiptProfile && models.reachable && models.ids.some(model => sameModel(model, receiptProfile.model)) ? receiptProfile : undefined;
+  const profile = receiptProfile && models.reachable && models.ids.includes(receiptProfile.model) ? receiptProfile : undefined;
   const verified = provenance.available && provenance.verification?.status === "verified" && provenance.container?.name === config.target.containerName;
   let root: string | undefined;
   try { root = await runtimeRoot(); await modRoot(); } catch { root = undefined; }
@@ -157,7 +153,7 @@ export async function getModRuntime(administrator: boolean): Promise<ModRuntimeP
     const witness = target.observedMods?.find(item => item.id === mod.id)?.runtimeEffective ?? null;
     // A multi-model router can list unrelated models. Only the matching
     // deployment receipt identifies the model behind this instance.
-    const targetArtifactCompatibility = assessTargetArtifactCompatibility(mod.id, provenance, { models: profile ? [profile.model] : target.models,
+    const targetArtifactCompatibility = assessTargetArtifactCompatibility(mod.id, provenance, { models: profile ? [profile.model] : target.models.length===1 ? target.models : [],
       tensorParallelSize: profile?.tensorParallelSize, pipelineParallelSize: profile?.pipelineParallelSize,
       executionMode: profile?.executionMode, configuration: await savedConfiguration(root, mod.id) });
     return {

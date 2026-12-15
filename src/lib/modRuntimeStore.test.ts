@@ -76,6 +76,17 @@ it("projects target artifact eligibility from a matching deployment receipt with
     reason: expect.stringMatching(/PP2 × TP2.*当前部署拓扑/),
   });
   expect(data.mods.find(item => item.id === "bidkv")?.currentRuntimeCompatibility).toBe("unknown");
+  const catalog = (ids:string[])=>vi.mocked(fetchUpstreamModels).mockResolvedValueOnce(
+    {reachable:true,ids} as Awaited<ReturnType<typeof fetchUpstreamModels>>);
+  catalog(["other/Qwen3.8-27B","different"]);
+  const other=await getModRuntime(false);
+  expect(other.target?.deploymentProfile).toBeUndefined();
+  expect(other.mods.every(item=>item.targetArtifactCompatibility.status!=="compatible")).toBe(true);
+  const index=JSON.parse(await readFile(receipt,"utf8"));
+  index.receipts.push({...index.receipts[0],receipt_id:"deploy-"+"e".repeat(20)});
+  await writeFile(receipt,JSON.stringify(index));
+  catalog(["Qwen/Qwen3.8-27B"]);
+  expect((await getModRuntime(false)).target?.deploymentProfile).toBeUndefined();
 });
 
 it("does not project a deployment profile when its model disagrees with the live model endpoint", async () => {

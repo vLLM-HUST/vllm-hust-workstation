@@ -52,7 +52,7 @@ def retire(port):
     if raw:
         check(json.loads(raw)["metadata"]["labels"]==labels(name),"unmanaged deployment")
         # Includes existing proxied streams, even after a rollback.
-        execgate("bash","-ec",f"! grep -qE '^[[:space:]]*[0-9]+: 0100007F:{port:04X} [0-9A-F:]+ 01 ' /proc/net/tcp")
+        execgate("bash","-ec",f"grep -qE '^[[:space:]]*[0-9]+: 0100007F:{port:04X} [0-9A-F:]+ 01 ' /proc/net/tcp && exit 1 || test $? -eq 1")
         k("delete","deployment",name,"--cascade=foreground","--wait=true","--timeout=65s",timeout=75)
     check(not k("get","pods","-l","app="+name,"-o","name"),"slot not drained")
     for phase in ("fetch","compile","fixture","assets"):

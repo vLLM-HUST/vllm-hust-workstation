@@ -347,15 +347,13 @@ export default function WorkstationClient({ config, children }: { config: AppCon
     });
   }, []);
 
+  const {settleAdvisory, active:{id:conversationId}}=session;
   const auditMessage = useCallback((id: string, question: string, snapshot: string) => {
     setMessages(prev => prev.map(message => message.id === id && message.content === snapshot
       ? { ...message, advisory: { status: "pending" }, advisoryRequested: true } : message));
-    // Independent from generation: no model call, rewriting or completion gate.
-    void requestAnswerAdvisory(question, snapshot).then(advisory => {
-      setMessages(prev => prev.map(message => message.id === id && message.content === snapshot
-        ? { ...message, advisory } : message));
-    });
-  }, [setMessages]);
+    void requestAnswerAdvisory(question, snapshot).then(advisory =>
+      settleAdvisory(conversationId,id,question,snapshot,advisory));
+  }, [setMessages, settleAdvisory, conversationId]);
 
   const handleAuditMessage = useCallback((id: string) => {
     const index = messages.findIndex(message => message.id === id);
