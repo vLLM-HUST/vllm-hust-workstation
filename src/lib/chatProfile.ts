@@ -15,10 +15,15 @@ function positive(value: unknown) {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
 
+function smallest(...values: unknown[]) {
+  const limits = values.map(positive).filter((n): n is number => n !== undefined);
+  return limits.length ? Math.min(...limits) : undefined;
+}
+
 // Read only public, explicitly supported fields. Model IDs must remain routing IDs.
 export function discoverProfile(item: Record<string, unknown>): ChatProfile {
   return {
-    context: positive(item.max_model_len) ?? positive(item.max_context_length) ?? positive(item.context_length),
+    context: smallest(item.context_tokens, item.max_model_len, item.max_context_length, item.context_length),
     output: positive(item.max_output_tokens),
     thinking: typeof item.supports_thinking === "boolean" ? item.supports_thinking : undefined,
     vision: typeof item.supports_vision === "boolean" ? item.supports_vision : undefined,
@@ -37,10 +42,13 @@ export function profilesFor(ids: string[], upstream: Profiles = {}, config = "",
     // Match the shared workstation's text routes. Leave arbitrary standalone gateways alone.
     const compact = ["Sage-A1.5", "Qwen3.5-35B-A3B", "GLM-4-9B-Chat", "Yi-1.5-9B-Chat"].includes(id)
       || (ids.includes("qwen4-35b-a3b") && id!=="qwen4-35b-a3b");
-    const context = positive(profile?.context) ?? live?.context;
-    const output = positive(profile?.output) ?? live?.output ?? (compact ? 512 : positive(budget));
+    const context = smallest(profile?.context, live?.context);
+    // No declaration means unknown. Leave the request field absent so the
+    // API applies its deployment default and the final tokenizer checks space.
+    const declared = smallest(profile?.output, live?.output);
+    const output = declared ? smallest(declared, budget, context) : undefined;
     return [id, {
-      context, output: output && context ? Math.min(output, context) : output,
+      context, output,
       thinking: typeof profile?.thinking === "boolean" ? profile.thinking : live?.thinking ?? !compact,
       vision: typeof profile?.vision === "boolean" ? profile.vision : live?.vision === true,
       description: typeof profile?.description === "string" ? profile.description.slice(0,100) : undefined,

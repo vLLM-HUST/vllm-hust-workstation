@@ -130,7 +130,13 @@ export async function POST(req: NextRequest) {
         status: "failed",
       });
       recordApiRequest("/api/chat", "POST", response.status, totalDurationSeconds);
-      const errorText = err.slice(0, 240).replace(/\n/g, " ");
+      const overWindow = [400, 413, 422].includes(response.status) &&
+        /context[_ -](?:length[_ -]exceeded|limit|window|overflow|too[_ -]long)|maximum context length|prompt[_ -]too[_ -]long|输入过长|超出上下文/i.test(err);
+      const errorText = overWindow
+        ? "输入已超出上下文窗口。请缩短问题、移除附件、压缩历史或新建对话后重试。"
+        : response.status === 400 && err.includes("engine_request_failed")
+          ? "推理服务拒绝了输入，未说明具体原因。如上下文过长，请缩短问题、压缩历史或新建对话后重试。"
+          : err.slice(0, 240).replace(/\n/g, " ");
       return Response.json(
         {
           error: errorText || "上游服务返回错误",
