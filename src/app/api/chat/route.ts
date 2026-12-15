@@ -37,6 +37,7 @@ export async function POST(req: NextRequest) {
 
   let searchResults: SearchResult[] = [];
   let searchQuery = "";
+  let evidence: { status?: string; selected?: number[] } = {};
   let searchAttempted = false;
   let outboundMessages = Array.isArray(messages) ? [...messages] : [];
 
@@ -49,11 +50,12 @@ export async function POST(req: NextRequest) {
   }
 
   if (doSearch) {
-    const lastUserMessage = [...outboundMessages].reverse().find((message) => message?.role === "user");
+    const lastUserMessage = outboundMessages.at(-1)?.role === "user" ? outboundMessages.at(-1) : undefined;
     searchQuery = typeof lastUserMessage?.content === "string" ? lastUserMessage.content.slice(0, 200).trim() : "";
     if (searchQuery) {
       const searchContext = await getWebSearchContext(searchQuery, true);
-      searchAttempted = searchContext.attempted;
+      searchAttempted = searchContext.attempted || searchContext.status === "disabled";
+      evidence = { status: searchContext.status, selected: searchContext.selected };
       searchResults = searchContext.results;
       searchQuery = searchContext.query;
       if (searchContext.context) {
@@ -135,7 +137,7 @@ export async function POST(req: NextRequest) {
           search: searchAttempted
             ? {
                 query: searchQuery,
-                results: searchResults,
+                results: searchResults, ...evidence,
               }
             : undefined,
         },
@@ -183,7 +185,7 @@ export async function POST(req: NextRequest) {
         ...(completion.status === "empty" || completion.status === "failed" || completion.status === "interrupted"
           ? { error: completion.message } : {}),
         search: searchAttempted
-          ? { query: searchQuery, results: searchResults }
+          ? { query: searchQuery, results: searchResults, ...evidence }
           : undefined,
       }, { status: ["empty", "failed", "interrupted"].includes(completion.status) ? 502 : 200 });
     }
@@ -267,7 +269,7 @@ export async function POST(req: NextRequest) {
           if (searchAttempted) {
             controller.enqueue(
               encoder.encode(
-                `data: ${JSON.stringify({ type: "search_results", query: searchQuery, results: searchResults })}\n\n`
+                `data: ${JSON.stringify({ type: "search_results", query: searchQuery, results: searchResults, ...evidence })}\n\n`
               )
             );
           }

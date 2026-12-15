@@ -114,3 +114,36 @@ describe("search result relevance", () => {
     expect(result.context).toContain('[1] "天空为什么呈蓝色');
   });
 });
+
+it.each([
+ ["北京今天天气如何？用一句话回答。","北京"],
+ ["请问上海的天气怎么样，简要回答！","上海"],
+ ["What is the weather in New York today? Answer in one sentence.","New York"],
+ ["London weather today?","London"],
+])("requests just the place for %s",async(query,place)=>{
+ const provider=vi.fn().mockResolvedValueOnce(Response.json({results:[{latitude:1,longitude:2,name:place}]}))
+  .mockResolvedValueOnce(Response.json({current:{temperature_2m:21}}));
+ vi.stubGlobal("fetch",provider);
+ const result=await getWebSearchContext(query);
+ expect(new URL(provider.mock.calls[0][0]).searchParams.get("name")).toBe(place);
+ expect(result).toMatchObject({status:"success",selected:[1]});
+});
+it("rejects the wrong city and unrelated pages",()=>{
+ const hit={title:"中国 北京 实时天气",snippet:"当前晴朗",url:"https://example.org"};
+ expect(filterRelevantSearchResults("北京天气",[hit,{...hit,title:"南京实时天气"},{...hit,title:"北京旅游"}])).toEqual([hit]);
+});
+it("keeps candidate indexes distinct from selected excerpts",async()=>{
+ const rows=[1,2,3].map(i=>({title:"OpenAI "+i,url:"https://example.org/"+i,snippet:"text"}));
+ vi.stubGlobal("fetch",vi.fn().mockResolvedValue(new Response(rss(rows))));
+ const result=await getWebSearchContext("OpenAI");
+ expect(result).toMatchObject({status:"success",selected:[1],results:rows});
+ expect(result.context).not.toContain("OpenAI 2");
+});
+it("distinguishes provider failure, empty and unrelated results",async()=>{
+ vi.stubGlobal("fetch",vi.fn().mockImplementation(()=>Promise.resolve(new Response(""))));
+ expect((await getWebSearchContext("OpenAI")).status).toBe("empty");
+ vi.stubGlobal("fetch",vi.fn().mockResolvedValueOnce(new Response(rss([{title:"other",snippet:"other",url:"https://example.org"}]))));
+ expect((await getWebSearchContext("OpenAI")).status).toBe("no_match");
+ vi.stubGlobal("fetch",vi.fn().mockResolvedValueOnce(new Response("")).mockRejectedValue(new DOMException("timeout","TimeoutError")));
+ expect((await getWebSearchContext("OpenAI")).status).toBe("timeout");
+});

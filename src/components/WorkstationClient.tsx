@@ -49,6 +49,22 @@ function shortDigest(value?: string): string {
   return value ? `${value.slice(0, 18)}…` : "unavailable";
 }
 
+function searchNotice(status: unknown) {
+  switch (status) {
+    case "success": return "";
+    case "timeout": return "联网检索超时，本次回答没有实时资料。";
+    case "failed": return "联网检索失败，本次回答没有实时资料。";
+    case "disabled": return "联网检索未启用，本次回答没有实时资料。";
+    case "empty": return "搜索服务未返回结果，本次回答没有实时资料。";
+    case "no_match": return "未找到相关资料，本次回答没有实时资料。";
+    default: return "未确认是否取得实时资料。";
+  }
+}
+
+export function shouldSearch(enabled: boolean, comparing: boolean, attachmentCount = 0) {
+  return enabled && !comparing && attachmentCount === 0;
+}
+
 export function createSteps(params: {
   webSearch: boolean;
   stage: "preparing" | "searching" | "generating" | "done" | "error" | "cancelled";
@@ -136,6 +152,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
   const [panelOpen, setPanelOpen] = useState(false);
   const [processSteps, setProcessSteps] = useState<ProcessStep[]>([]);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  const [evidence,setEvidence] = useState<{selected:number[]; notice:string; id:string}>();
   const [searchQuery, setSearchQuery] = useState("");
   const [modelHubOpen, setModelHubOpen] = useState(false);
   const [features, setFeatures] = useState({research:false, advisory:false, lab:false});
@@ -376,7 +393,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
       setSendError("");
       const comparing = targets.length > 1;
       const think = thinkingEnabled && targets.every(id=>profiles[id]?.thinking!==false);
-      const webSearch = !comparing && !files?.length && searchOn;
+      const webSearch = shouldSearch(searchOn, comparing, files?.length);
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       const userMsg:Message={id:crypto.randomUUID(),role:"user",content:text,files,timestamp:Date.now()};
@@ -387,7 +404,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
       rememberModel(targets[0]);
       setMessages([...previous,userMsg,...replies]);
       setLoading(true);
-      setSearchResults([]);
+      setSearchResults([]); setEvidence(undefined);
       setSearchQuery(text);
       setProcessSteps(createSteps({webSearch,stage:webSearch?"searching":"preparing",query:webSearch?text:undefined}));
       const outcomes:string[]=[];
@@ -403,6 +420,12 @@ export default function WorkstationClient({ config, children }: { config: AppCon
           let firstTokenTs = 0;
           let lastContentTs = 0;
           let resultCount: number | undefined;
+          let notice = webSearch ? searchNotice(undefined) : "";
+          const observe = (event: { status?: unknown; selected?: unknown }) => {
+            notice = searchNotice(event.status);
+            const selected = Array.isArray(event.selected) ? event.selected.filter(Number.isInteger) : [];
+            setEvidence({ selected, notice, id:assistantId });
+          };
           let effectiveQuery = text;
           const sse = new ChatSseDecoder();
           let failed = false;
@@ -429,6 +452,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
               try {
                 const payload = await res.json();
                 if (payload?.search) {
+                  observe(payload.search);
                   const results = Array.isArray(payload.search.results) ? payload.search.results : [];
                   resultCount = results.length;
                   effectiveQuery =
@@ -458,8 +482,9 @@ export default function WorkstationClient({ config, children }: { config: AppCon
                 if (event.kind !== "payload") continue;
 
                 try {
-                  const json = event.payload as { type?: string; results?: unknown; query?: unknown };
+                  const json = event.payload as { type?: string; results?: unknown; query?: unknown; status?: unknown; selected?: unknown };
                   if (json.type === "search_results") {
+                    observe(json);
                     const results = Array.isArray(json.results) ? json.results : [];
                     resultCount = results.length;
                     effectiveQuery = typeof json.query === "string" && json.query.trim() ? json.query : text;
@@ -572,7 +597,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
                 m.id === assistantId
                   ? { ...m, content: fullContent,
                       completionStatus: completion.status, completionNotice: failureDetail ? completion.message+" "+failureDetail : completion.message,
-                      durationMs, actualModel, inputTokens,
+                      durationMs, actualModel, inputTokens, searchNotice:notice || undefined,
                       tpotMs: think || chatStream.thinking || completion.status!=="completed" ? undefined :
                         perTokenMs(firstTokenTs,lastContentTs,chatStream.outputTokens),
                       latencyMs: ttft, tokensUsed: chatStream.outputTokens }
@@ -605,7 +630,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
     session.open(c);
     if(c.model && models.includes(c.model)) chooseModel(c.model);
     setHistoryOpen(false);
-    setProcessSteps([]); setSearchResults([]); setSearchQuery("");
+    setProcessSteps([]); setSearchResults([]); setEvidence(undefined); setSearchQuery("");
     if(!inChat) window.history.pushState(null,"","/");
   }
   const historyActions = {session, busy:loading || !session.ready, choose:openChat,
@@ -671,6 +696,8 @@ export default function WorkstationClient({ config, children }: { config: AppCon
           processSteps={processSteps}
           searchQuery={searchQuery}
           searchResults={searchResults}
+          selected={evidence?.selected} searchNotice={evidence?.notice}
+          answer={evidence ? messages.find(m=>m.id===evidence.id)?.content : undefined}
         />
         {/* Keep one composer and one set of service probes across all routes. */}
         <main hidden={!inChat} className="ws-chat-pane">

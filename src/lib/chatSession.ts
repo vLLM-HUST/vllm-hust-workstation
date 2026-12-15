@@ -23,7 +23,7 @@ export function decodeChatSession(text: string): { messages: Message[]; streamin
     seen.add(item.id);
     const message: Message = { id: item.id, role: item.role, content: item.content, timestamp: item.timestamp };
     if (item.role === "system") message.memo = true;
-    for (const key of ["reasoning", "completionNotice"] as const) {
+    for (const key of ["reasoning", "completionNotice", "searchNotice"] as const) {
       if (item[key] !== undefined && typeof item[key] !== "string") throw new Error("会话文字字段无效");
       if (item[key] !== undefined) message[key] = item[key];
     }

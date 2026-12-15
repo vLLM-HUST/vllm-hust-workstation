@@ -155,6 +155,7 @@ function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMe
             </div>
           </form> : isUser ? <div className="whitespace-pre-wrap break-words">{msg.content}</div>
           : msg.content && <AnswerMarkdown content={msg.content} streaming={streaming} />}
+        {!isUser && msg.searchNotice && <p role="status" className="text-sm text-amber-600 dark:text-amber-300">{msg.searchNotice}</p>}
         {!isUser && msg.completionNotice && (
           <p role="status" className="mt-2 text-amber-300" data-completion-status={msg.completionStatus}>
             {msg.completionNotice}
