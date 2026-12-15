@@ -138,6 +138,28 @@ export default function WorkstationClient({ config, children }: { config: AppCon
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [modelHubOpen, setModelHubOpen] = useState(false);
+  const [features, setFeatures] = useState({research:false, advisory:false, lab:false});
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = async () => {
+      if (document.hidden) return;
+      try {
+        const res = await fetch("/api/features", { cache: "no-store", signal: controller.signal });
+        const data = res.ok ? await res.json() : {};
+        setFeatures({ research: data.research === true, advisory: data.advisory === true, lab: data.lab === true });
+      } catch {
+        if (!controller.signal.aborted) setFeatures({research:false, advisory:false, lab:false});
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 60000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
   const [agentLabOpen, setAgentLabOpen] = useState(false);
   const [metricsOpen, setMetricsOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>("dark");
@@ -306,9 +328,9 @@ export default function WorkstationClient({ config, children }: { config: AppCon
     });
   }, []);
 
-  const auditMessage = useCallback((id: string, question: string, snapshot: string, requested = false) => {
+  const auditMessage = useCallback((id: string, question: string, snapshot: string) => {
     setMessages(prev => prev.map(message => message.id === id && message.content === snapshot
-      ? { ...message, advisory: { status: "pending" }, advisoryRequested: requested } : message));
+      ? { ...message, advisory: { status: "pending" }, advisoryRequested: true } : message));
     // Independent from generation: no model call, rewriting or completion gate.
     void requestAnswerAdvisory(question, snapshot).then(advisory => {
       setMessages(prev => prev.map(message => message.id === id && message.content === snapshot
@@ -328,7 +350,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
       setMessages(prev => prev.map(item => item.id === id ? { ...item, advisoryRequested: true } : item));
       return;
     }
-    auditMessage(id, question.content, message.content, true);
+    auditMessage(id, question.content, message.content);
   }, [messages, loading, auditMessage, setMessages]);
 
   const [compact,setCompact]=useState(false);
@@ -506,7 +528,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
               failureDetail = (err as Error)?.message?.slice(0,220) || "";
               const errMsg = (err as Error)?.message?.trim()
                 ? `抱歉，推理服务暂时无法响应。\n${(err as Error).message.trim()}`
-                : "抱歉，推理服务暂时无法响应。\n请确认 vllm-hust-gateway 已正常启动。";
+                : "推理服务暂时不可用，请稍后重试。";
               report(
                 createSteps({
                   webSearch,
@@ -558,9 +580,6 @@ export default function WorkstationClient({ config, children }: { config: AppCon
               )
             );
             outcomes.push(completion.status);
-            if (completion.status === "completed" && fullContent.trim()) {
-              auditMessage(assistantId, text, fullContent);
-            }
           }
         }));
         if(comparing) {
@@ -573,7 +592,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         abortRef.current=null;
       }
     },
-    [messages, model, models, other, profiles, rememberModel, searchOn, thinkingEnabled, setMessages, auditMessage]
+    [messages, model, models, other, profiles, rememberModel, searchOn, thinkingEnabled, setMessages]
   );
 
   const handleStop = useCallback(() => {
@@ -629,7 +648,8 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         liveModelSwitchSupported={liveModelSwitchSupported}
         onModelChange={chooseModel}
         onOpenModelHub={() => setModelHubOpen(true)}
-        onOpenAgentLab={() => setAgentLabOpen(true)}
+        researchEnabled={features.research}
+        onOpenAgentLab={features.lab ? () => setAgentLabOpen(true) : undefined}
         onOpenMetrics={() => { setPanelOpen(false); setMetricsOpen(true); }}
         onOpenInference={() => { setMetricsOpen(false); setPanelOpen(true); }}
         theme={theme}
@@ -639,7 +659,8 @@ export default function WorkstationClient({ config, children }: { config: AppCon
       <div className="relative flex flex-1 min-h-0 min-w-0 overflow-hidden">
         <WorkspaceRail path={path} model={displayedModel} models={models} status={displayedServiceStatus}
           canSwitch={liveModelSwitchSupported} onModelChange={chooseModel} metrics={metrics}
-          onHub={() => setModelHubOpen(true)} onLab={() => setAgentLabOpen(true)}
+          onHub={() => setModelHubOpen(true)} researchEnabled={features.research}
+          onLab={features.lab ? () => setAgentLabOpen(true) : undefined}
           onMetrics={() => { setPanelOpen(false); setMetricsOpen(true); }}
         >
           <Recent {...historyActions} show={()=>setHistoryOpen(true)}/>
@@ -667,7 +688,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
             onBranch={m=>openChat(makeConversation(branchAt(messages,m),"分支 · "+titleOf(session.active),"",m.modelId||model))}
             onCompact={()=>setCompact(true)}
             onImportMessages={imported => openChat(makeConversation(imported, "导入 · "+(imported[0]?.content.slice(0,20)||"会话"), "",model))}
-            onAuditMessage={handleAuditMessage}
+            onAuditMessage={features.advisory ? handleAuditMessage : undefined}
             messages={messages}
             loading={loading}
             accentColor={accentColor}

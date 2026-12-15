@@ -853,7 +853,7 @@ function ResearchRunCard({
 
 export default function AgentLabModal({ open, currentModel, accentColor, onClose }: AgentLabModalProps) {
   const dialogRef = useDialogFocus(open, onClose);
-  const [prompt, setPrompt] = useState("请设计一个用于评估 vllm-hust 在自动科研场景稳定性的实验计划，给出步骤、指标与判定标准。");
+  const [prompt, setPrompt] = useState("");
   const [runs, setRuns] = useState<ResearchRun[]>([]);
   const [runningRunId, setRunningRunId] = useState<string | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);

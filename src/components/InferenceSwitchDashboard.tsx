@@ -24,7 +24,7 @@ const phaseCopy: Record<Phase, string> = {
   observing: "观测硬件与负载",
   matching: "匹配已验证策略",
   verifying: "校验组合边界",
-  enabled: "自动启用更优组合",
+  enabled: "回放优化组合",
 };
 
 function metricValue(metric: SwitchMetric, optimized: boolean): string {
@@ -82,23 +82,23 @@ export default function InferenceSwitchDashboard() {
           <div className="app-surface relative overflow-hidden rounded-3xl border app-border p-6 sm:p-8">
             <div className="absolute right-0 top-0 h-40 w-40 rounded-full bg-indigo-500/10 blur-3xl" />
             <div className="relative">
-              <p className="app-text-muted text-xs font-medium uppercase tracking-[.18em]">GenNova 推理开关 · 历史实测回放</p>
+              <p className="app-text-muted text-xs font-medium uppercase tracking-[.18em]">GenNova 优化效果 · 历史实测回放</p>
               <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-4xl">{SWITCH_EVIDENCE.title}</h1>
               <p className="app-text-secondary mt-3 text-sm">{SWITCH_EVIDENCE.measuredSeconds / 60} 分钟真实负载对照</p>
               <HardwareDetails><p>{SWITCH_EVIDENCE.hardware}</p></HardwareDetails>
-              <p className="app-text-muted mt-3 text-xs leading-5">开关用于演示历史策略匹配过程，线上推理服务保持原配置。</p>
+              <p className="app-text-muted mt-3 text-xs leading-5">切换回放数据不会更改线上推理配置。</p>
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 <button type="button" role="switch" aria-checked={autoEnabled} onClick={() => { setAutoEnabled(value => !value); setPhase(autoEnabled ? "observing" : "enabled"); }} className={`inline-flex items-center gap-3 rounded-xl border px-4 py-3 text-sm font-medium transition ${autoEnabled ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200" : "app-control"}`}>
                   <span className={`relative h-5 w-9 rounded-full ${autoEnabled ? "bg-emerald-400" : "bg-slate-600"}`}><i className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition ${autoEnabled ? "left-[18px]" : "left-0.5"}`} /></span>
-                  自动优化{autoEnabled ? "已开启" : "已暂停"}
+                  {autoEnabled ? "回放优化组合" : "回放基线"}
                 </button>
-                <button type="button" onClick={runAutomaticMatch} className="app-control inline-flex items-center gap-2 rounded-xl border px-4 py-3 text-sm"><RefreshCw size={15} />重新匹配</button>
+                <button type="button" onClick={runAutomaticMatch} className="app-control inline-flex items-center gap-2 rounded-xl border px-4 py-3 text-sm"><RefreshCw size={15} />重新回放</button>
               </div>
             </div>
           </div>
 
           <div className="app-surface rounded-3xl border app-border p-6">
-            <div className="flex items-center justify-between gap-3"><div><p className="app-text-muted text-xs">演示状态</p><p className="mt-2 text-xl font-semibold">{autoEnabled ? "优化组合已自动启用" : "Native 基线运行"}</p></div><ShieldCheck className={autoEnabled ? "text-emerald-300" : "app-text-muted"} size={28} /></div>
+            <div className="flex items-center justify-between gap-3"><div><p className="app-text-muted text-xs">回放数据</p><p className="mt-2 text-xl font-semibold">{autoEnabled ? "历史优化组合" : "历史 Native 基线"}</p></div><ShieldCheck className={autoEnabled ? "text-emerald-300" : "app-text-muted"} size={28} /></div>
             <div className="mt-5 space-y-3">
               {Object.entries(phaseCopy).map(([key, label]) => {
                 const order = ["observing", "matching", "verifying", "enabled"];
@@ -116,14 +116,14 @@ export default function InferenceSwitchDashboard() {
 
         <section className="grid gap-5 lg:grid-cols-[1.35fr_.65fr]">
           <div className="app-surface rounded-3xl border app-border p-5 sm:p-6">
-            <div className="flex items-center gap-3"><Zap className="text-indigo-300" size={20} /><div><p className="font-semibold">自动策略组合</p><p className="app-text-muted mt-1 text-xs">只启用当前场景有匹配证据且不发生领域冲突的能力</p></div></div>
+            <div className="flex items-center gap-3"><Zap className="text-indigo-300" size={20} /><div><p className="font-semibold">自动策略组合</p><p className="app-text-muted mt-1 text-xs">本次实验采用的策略及匹配条件</p></div></div>
             <div className="mt-5 divide-y app-border">
               {SWITCH_EVIDENCE.strategies.map(strategy => {
                 const enabled = autoEnabled && strategy.status === "enabled";
                 return <article key={strategy.id} className="grid gap-3 py-4 sm:grid-cols-[1fr_1.5fr_auto] sm:items-center">
                   <div><p className="font-medium">{strategy.name}</p><p className="app-text-muted mt-1 text-xs">{strategy.role}</p></div>
                   <p className="app-text-secondary text-sm leading-6">{strategy.reason}</p>
-                  <span className={`w-fit rounded-full px-3 py-1 text-xs ${enabled ? "bg-emerald-400/10 text-emerald-300" : strategy.status === "conditional" ? "bg-amber-400/10 text-amber-300" : "app-surface-muted app-text-muted"}`}>{enabled ? "已自动启用" : strategy.status === "conditional" ? "条件候选" : "已按住"}</span>
+                  <span className={`w-fit rounded-full px-3 py-1 text-xs ${enabled ? "bg-emerald-400/10 text-emerald-300" : strategy.status === "conditional" ? "bg-amber-400/10 text-amber-300" : "app-surface-muted app-text-muted"}`}>{enabled ? "回放中使用" : strategy.status === "conditional" ? "条件候选" : "未使用"}</span>
                 </article>;
               })}
             </div>
