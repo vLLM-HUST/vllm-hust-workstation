@@ -41,6 +41,23 @@ class AutoPublishTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             render(self.site, self.destination)
 
+    def test_read_only_mod_volumes(self):
+        render(self.site, self.destination)
+        configure = runpy.run_path(str(HERE/"mod_storage.py"))["configure"]
+        spec = json.loads((self.destination/"controller/template.json").read_bytes())
+        result = configure(spec)
+        web = result["containers"][0]
+        self.assertEqual(web["command"],spec["containers"][0]["command"])
+        self.assertEqual([m["readOnly"] for m in web["volumeMounts"][-2:]], [True,True])
+        self.assertEqual(web["env"][0],dict(name="WORKSTATION_MOD_ACCESS",value="read-only"))
+        self.assertEqual([v["hostPath"]["path"] for v in result["volumes"][-2:]],
+                         [self.site["SITE_ROOT"]+"/app/workstation/"+n for n in ("mod-library","mod-runtime")])
+        with self.assertRaises(ValueError):
+            configure(result)
+        spec["volumes"][1]["hostPath"]["path"] = self.site["SITE_ROOT"]+"/app/workstation/mod-library/nested"
+        with self.assertRaises(ValueError):
+            configure(spec)
+
     def test_reject_injection_or_mutable_image(self):
         for key, value in [("NAMESPACE", "test\nnew"), ("KUBECONFIG", "/tmp/../test"),
                            ("IMAGE", "registry.invalid/app:latest"), ("NODE", "$(cmd)")]:

@@ -121,3 +121,13 @@ python3 scripts/probe_model_switch.py --origin "$ORIGIN" --idle-check "$IDLE" --
 隔离构建启动后使用安装了 Playwright Python 和 Chromium 的测试机执行 python scripts/check_chat_ui.py --origin "$CANDIDATE_ORIGIN"。本机 Edge 可加 --channel msedge。只用于受信版本，勿以优化模式运行 Python。测试使用全新上下文，模拟所有聊天、审核与能力接口。1366 和 375 像素下分别验证功能恢复和失效、原文空白、手动检查、键盘取消和保存、模型切换、清除及双模型对比。与真实推理验收分开记录。
 
 发布控制工具须独立审核，排空检查仅在明确查无已建立连接时放行，无法读取套接字表时延后。遇到已隔离的提交应保留失败记录，重新审核修复后的提交。
+
+## 只读 Mod 存储
+
+在工作节点的 app/workstation 下预建 mod-library、mod-runtime 两个独立私有目录，属主与 Web 相同，权限 0700。目录分别用于制品和运行记录，与流量数据分开。对已渲染模板执行 `python3 deploy/auto/mod_storage.py template.json > template.next.json`。复核差异仅包含两个只读挂载、对应路径和 WORKSTATION_MOD_ACCESS=read-only。备份原模板，在无发布任务时原子替换模板供下一候选使用。配置不涉及控制程序、现役 Pod 或路由。回退时恢复原模板和上一 Web 槽，保留两个目录，按同一时间点分别从可信备份恢复后重新核验身份。
+
+验收 /api/mods 返回 storageReady 和 storageReadOnly 均为 true，管理员写入也应被拒绝。未登记目标时 /api/mod-runtime 仍关闭准备和应用。不得以目录可读代替已安装、运行生效或效果验收。禁止给待审核任务或共享服务配置可写挂载。
+
+## 独立科研任务环境
+
+将锁定依赖的 Python 3.11+ 虚拟环境只读挂载到独立任务容器并显式指定 WORKSTATION_EVOSCI_PYTHON_BIN、WORKSTATION_EVOSCI_WORKDIR。工作目录按授权用户隔离，保持 CLI 和解释器来自同一环境。使用模块时须同时具备 EvoScientist.sessions、EvoScientist.cli 和 EvoScientist.__main__，探测不执行入口。不得与普通 Web 共用管理员密钥、工作区或推理控制目录。独立任务服务与用户隔离未验收前，生产 Web 保持未配置。

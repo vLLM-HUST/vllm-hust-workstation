@@ -818,8 +818,8 @@ export async function getEvoScientistIntegrationStatus(preferredModel?: string):
 
   const bridgeReady = Boolean(
     pythonBin &&
-    (commandMode === "binary" || canRunEvoScientistModule(workdir)) &&
-    await probeEvoScientistRuntime(pythonBin, workdir)
+    commandMode !== "unavailable" &&
+    await probeEvoScientistRuntime(pythonBin, workdir, commandMode === "python-module")
   );
 
   return {

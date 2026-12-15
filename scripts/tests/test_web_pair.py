@@ -46,7 +46,7 @@ class WebPair(unittest.TestCase):
     def test_receipt_binds_config_and_owner(self):
         validate=self.api["validate"]
         validate(self.row,dict(**self.a,config_sha256="a"*64,owns=True))
-        for change in ({"owns":False},{"config_sha256":"c"*64},{"source":"0"*64}):
+        for change in ({"owns":False},{"owns":1},{"config_sha256":"c"*64},{"source":"0"*64}):
             observed=dict(**self.a,config_sha256="a"*64,owns=True)
             observed.update(change)
             with self.assertRaises(ValueError):
@@ -101,3 +101,18 @@ class WebPair(unittest.TestCase):
         retire(3019)
         self.assertEqual(guard.call_count,2)
         self.assertEqual([call.args[2] for call in k.call_args_list if call.args[0]=="delete"],["ws-auto-web-3019"])
+
+    def test_live_check_enforces_read_only_files(self):
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        if not hasattr(os, "statvfs"):
+            self.skipTest("Linux mount flags")
+        scope = {"os":os, "Path":Path}
+        code = self.api["INSPECT"]
+        exec("import hashlib\n"+code[code.index("def digest"):code.index("base=Path")],scope)
+        with patch.object(os,"statvfs",return_value=SimpleNamespace(f_flag=0)):
+            with self.assertRaises(ValueError):
+                scope["digest"](self.src.resolve())
+        with patch.object(os,"statvfs",return_value=SimpleNamespace(f_flag=os.ST_RDONLY)):
+            self.assertEqual(scope["digest"](self.src.resolve()),self.a["source"])

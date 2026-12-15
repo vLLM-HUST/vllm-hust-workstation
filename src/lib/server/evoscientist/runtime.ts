@@ -1,6 +1,6 @@
 import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
 
 export const DEFAULT_EVOSCI_BIN = "EvoSci";
 export const DEFAULT_EVOSCI_WORKDIR = join(homedir(), "EvoScientist");
@@ -25,7 +25,7 @@ export function findExecutableInPath(binary: string): string | null {
     return null;
   }
 
-  if (binary.includes("/")) {
+  if (isAbsolute(binary) || binary.includes("/")) {
     const resolved = resolve(binary);
     return isExecutableFile(resolved) ? resolved : null;
   }
@@ -55,8 +55,8 @@ export function resolvePythonBinary(): string | null {
     (process.env.WORKSTATION_EVOSCI_BIN || DEFAULT_EVOSCI_BIN).trim()
   );
   const siblingPython = evosciBinary ? findSiblingPython(evosciBinary) : null;
+  if (configured) return findExecutableInPath(configured);
   const candidates = [
-    ...(configured ? [configured] : []),
     projectPython,
     ...(siblingPython ? [siblingPython] : []),
     ...PYTHON_FALLBACK_CANDIDATES,
@@ -73,7 +73,11 @@ export function resolvePythonBinary(): string | null {
 }
 
 export function canRunEvoScientistModule(workdir: string): boolean {
-  return existsSync(join(workdir, "EvoScientist", "cli", "__init__.py"));
+  // A site-packages install must be explicitly pinned to a private interpreter
+  // and workspace. A global Python installation must not turn the lab on.
+  return existsSync(join(workdir, "EvoScientist", "cli", "__init__.py")) ||
+    Boolean(process.env.WORKSTATION_EVOSCI_PYTHON_BIN?.trim() &&
+      process.env.WORKSTATION_EVOSCI_WORKDIR?.trim() && workdir === resolveEvoScientistWorkdir());
 }
 
 export function getEvoScientistSpawnEnv(options: {
@@ -86,7 +90,9 @@ export function getEvoScientistSpawnEnv(options: {
   const pythonPathEntries = [options.workdir, process.env.PYTHONPATH].filter(Boolean);
 
   return {
-    ...process.env,
+    NODE_ENV: process.env.NODE_ENV, PATH: process.env.PATH, HOME: process.env.HOME,
+    LANG: process.env.LANG || "C.UTF-8", TMPDIR: process.env.TMPDIR,
+    PYTHONNOUSERSITE: "1", PYTHONDONTWRITEBYTECODE: "1",
     ...(options.configRoot ? { XDG_CONFIG_HOME: options.configRoot } : {}),
     ...(options.apiKey ? { CUSTOM_OPENAI_API_KEY: options.apiKey } : {}),
     ...(options.baseUrl ? { CUSTOM_OPENAI_BASE_URL: options.baseUrl } : {}),
@@ -111,9 +117,10 @@ let runtimeProbeCache: RuntimeProbeCache | null = null;
 
 export async function probeEvoScientistRuntime(
   pythonBin: string,
-  workdir: string
+  workdir: string,
+  requireModule = false
 ): Promise<boolean> {
-  const key = `${pythonBin}\0${workdir}`;
+  const key = JSON.stringify([pythonBin, workdir, requireModule, process.env.PYTHONPATH]);
   const now = Date.now();
   if (runtimeProbeCache?.key === key && runtimeProbeCache.expiresAt > now) {
     return runtimeProbeCache.ready;
@@ -123,7 +130,8 @@ export async function probeEvoScientistRuntime(
   const ready = await new Promise<boolean>((resolveProbe) => {
     const child = spawn(
       pythonBin,
-      ["-c", "from datetime import UTC; import EvoScientist.sessions; import EvoScientist.cli"],
+      ["-c", "from datetime import UTC; import EvoScientist.sessions; import EvoScientist.cli" +
+        (requireModule ? "; import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('EvoScientist.__main__') else 1)" : "")],
       {
         cwd: workdir,
         env: {

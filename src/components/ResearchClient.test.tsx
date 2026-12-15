@@ -65,7 +65,10 @@ it("requires scoped credentials, keeps them out of storage and exposes raw reque
       return new Response('data: {"choices":[{"text":"ok","finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
         {headers:{"x-research-trace-id":trace,"x-research-backend":"physical","x-research-prompt-sha256":digest}});
     });
-    fetch.mockImplementationOnce(async()=>{ clock=900; return new Response(JSON.stringify({state:"completed",trace_id:trace,target:"physical",model:"physical-model",engine_model:"actual-model",chat_template_applied:false,prompt_sha256:digest})); });
+    const receipt={state:"completed",trace_id:trace,target:"physical",model:"physical-model",engine_model:"actual-model",
+      chat_template_applied:false,prompt_sha256:digest,done:true,finish_reasons:["stop"],
+      output_text_sha256:"2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df"};
+    fetch.mockImplementationOnce(async()=>{ clock=900; return Response.json(receipt); });
     await act(async()=>[...host.querySelectorAll("button")].find(button=>button.textContent==="发送原始 prompt")!.click());
     await vi.waitFor(async () => {
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
@@ -83,6 +86,17 @@ it("requires scoped credentials, keeps them out of storage and exposes raw reque
     expect(JSON.stringify(localStorage)).not.toContain("fixture-research-key");
     expect(JSON.stringify(sessionStorage)).not.toContain("fixture-research-key");
     expect(host.textContent).not.toContain("fixture-research-key");
+    for (const mismatch of [{output_text_sha256:digest},{done:false},{finish_reasons:["length"]}]) {
+      fetch.mockResolvedValueOnce(new Response('data: {"choices":[{"text":"ok","finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        {headers:{"x-research-trace-id":trace,"x-research-backend":"physical","x-research-prompt-sha256":digest}}));
+      fetch.mockResolvedValueOnce(Response.json({...receipt,...mismatch}));
+      await act(async()=>[...host.querySelectorAll("button")].find(button=>button.textContent==="发送原始 prompt")!.click());
+      await vi.waitFor(async()=>{
+        await act(async()=>{await new Promise(resolve=>setTimeout(resolve,5));});
+        expect(host.textContent).toContain("输出摘要或结束状态与回执不一致");
+      });
+      expect(host.querySelector('[aria-label="分层计时"]')).toBeNull();
+    }
     const selector=host.querySelector<HTMLSelectElement>('[aria-label="固定研究后端"]')!;
     await act(async()=>{ selector.value="other-model"; selector.dispatchEvent(new Event("change",{bubbles:true})); });
     expect(host.querySelector('[aria-label="分层计时"]')).toBeNull();

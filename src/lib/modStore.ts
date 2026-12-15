@@ -8,6 +8,14 @@ import { getRuntimeProvenance } from "./runtimeProvenance";
 
 export class ModError extends Error { constructor(message: string, public status = 409) { super(message); } }
 
+export function modReadOnly(): boolean {
+  return process.env.WORKSTATION_MOD_ACCESS !== undefined && process.env.WORKSTATION_MOD_ACCESS !== "read-write";
+}
+
+export function requireModWrite(): void {
+  if (modReadOnly()) throw new ModError("当前 Mod 存储为只读，不能更改制品或准备实例。", 403);
+}
+
 export async function modRoot(): Promise<string> {
   const root = process.env.WORKSTATION_MOD_DIR?.trim();
   if (!root || !path.isAbsolute(root) || path.resolve(root) === path.parse(path.resolve(root)).root) throw new ModError("Mod 存储未配置，请配置独立的 WORKSTATION_MOD_DIR。", 503);
@@ -17,7 +25,9 @@ export async function modRoot(): Promise<string> {
   if (runtime && [path.relative(root,runtime),path.relative(runtime,root)].some(part =>
     !path.isAbsolute(part) && part !== ".." && !part.startsWith(".."+path.sep)))
     throw new ModError("请将 Mod 制品和运行状态分开挂载。",503);
-  await access(root, 6);
+  if (modReadOnly() && process.platform !== "win32" && (info.uid !== process.getuid?.() || info.mode & 0o077))
+    throw new ModError("只读 Mod 制品库必须为部署端私有目录。", 503);
+  await access(root, modReadOnly() ? 5 : 7);
   return root;
 }
 
@@ -61,12 +71,13 @@ export async function getModCatalog(administrator: boolean): Promise<ModCatalogP
     return { ...mod, currentRuntimeState: state, stateError: administrator ? stateError : undefined,
       currentRuntimeCompatibility: currentCompatibility(qualification, state.runtimeEffective) };
   }));
-  return { catalog, administrator, storageReady: Boolean(root),
+  return { catalog, administrator, storageReady: Boolean(root), storageReadOnly: modReadOnly(),
     storageIssue: administrator && !root ? (process.env.WORKSTATION_MOD_DIR?.trim() ? "unavailable" : "unconfigured") : undefined,
     tasks: root && administrator ? (await tasks(root)).slice(0, 20) : [], runtime: { status: "unverified", message: "尚未绑定可管理的推理实例。制品准备和启用意图仅保存在 Mod 库；不代表当前共享服务已加载。正式应用须将 Manager 与插件装入 vLLM 的同一运行环境，并经过目标版本、资源与重启审批。" } };
 }
 
 export async function startModAction(id: string, action: ModAction, configuration?: unknown, riskAcknowledged = false): Promise<ModTask> {
+  requireModWrite();
   const mod = MOD_CATALOG.find(m => m.id === id);
   if (!mod) throw new ModError("未知 Mod。", 404);
   if (!["install", "configure", "enable", "disable", "uninstall", "run"].includes(action)) throw new ModError("不支持的操作。", 400);

@@ -42,6 +42,8 @@ def select(table, candidate):
 
 
 def validate(row, observed):
+    if not isinstance(observed, dict) or observed.get("owns") is not True:
+        raise ValueError("listener ownership unconfirmed")
     if observed != dict(source=row["source"], artifacts=row["artifacts"],
                          config_sha256=row["config_sha256"], owns=True):
         raise ValueError("router source, configuration or listener changed")
@@ -71,6 +73,8 @@ owners=[a[9] for a in (line.split() for line in open('/proc/net/tcp'))
 def digest(path):
     p=Path(path)
     if p.is_symlink() or not p.is_file():raise ValueError('invalid file')
+    if p.resolve() != p or not (os.statvfs(p).f_flag & os.ST_RDONLY):
+        raise ValueError('router artifact must be on a read-only mount')
     return hashlib.sha256(p.read_bytes()).hexdigest()
 base=Path('/candidate/router')
 root='/root/.local/share/'

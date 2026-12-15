@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getEvoScientistIntegrationStatus,
+  getEvoScientistSpawnEnv,
+  resolveEvoScientistCommand,
   findExecutableInPath,
   createEvoScientistConfigRoot,
   probeEvoScientistRuntime,
@@ -56,6 +58,14 @@ describe("EvoScientist runtime selection", () => {
 
   it("marks a runtime ready only when its import probe succeeds", async () => {
     const workdir = tempDir();
+    if (process.platform === "win32") {
+      const pkg=join(workdir,"EvoScientist");
+      mkdirSync(pkg);
+      for(const name of ["__init__", "cli", "sessions"]) writeFileSync(join(pkg, name+".py"), "");
+      await expect(probeEvoScientistRuntime("py.exe", workdir)).resolves.toBe(true);
+      await expect(probeEvoScientistRuntime("py.exe", workdir, true)).resolves.toBe(false);
+      return;
+    }
     const good = join(workdir, "good-python");
     const bad = join(workdir, "bad-python");
     executable(good, "#!/bin/sh\nexit 0\n");
@@ -97,7 +107,8 @@ it.skipIf(process.platform === "win32")("checks CLI, module imports, pinned mode
   const dir=tempDir(), cli=join(dir,"EvoSci"),python=join(dir,"python");
   process.env.WORKSTATION_EVOSCI_WORKDIR=dir;
   process.env.WORKSTATION_EVOSCI_BIN=cli;
-  process.env.WORKSTATION_EVOSCI_PYTHON_BIN=python;
+  delete process.env.WORKSTATION_EVOSCI_PYTHON_BIN;
+  process.env.PATH=dir;
   process.env.WORKSTATION_EVOSCI_MODEL="fixed";
   process.env.VLLM_HUST_API_KEY="test-only";
   executable(python,"#!/bin/sh\nexit 0\n");
@@ -118,4 +129,35 @@ it.skipIf(process.platform === "win32")("checks CLI, module imports, pinned mode
   process.env.WORKSTATION_EVOSCI_PYTHON_BIN=broken;
   expect(await getEvoScientistIntegrationStatus()).toMatchObject({ready:false,unavailableReason:"imports"});
   expect(get.mock.calls.every(([url])=>String(url).endsWith("/v1/models"))).toBe(true);
+});
+
+it("does not forward site secrets or silently substitute a broken pinned interpreter", () => {
+  process.env.WORKSTATION_ADMIN_TOKEN = "test-only";
+  process.env.VLLM_HUST_API_KEY = "chat-only";
+  process.env.WORKSTATION_EVOSCI_PYTHON_BIN = join(tempDir(), "missing");
+  expect(resolvePythonBinary()).toBeNull();
+  const env = getEvoScientistSpawnEnv({apiKey:"isolated"});
+  expect(env.CUSTOM_OPENAI_API_KEY).toBe("isolated");
+  expect(env.WORKSTATION_ADMIN_TOKEN).toBeUndefined();
+  expect(env.VLLM_HUST_API_KEY).toBeUndefined();
+});
+
+it.skipIf(process.platform === "win32")("checks a pinned installed module without executing its main",async()=>{
+  const dir=tempDir(), site=tempDir(), pkg=join(site,"EvoScientist");
+  mkdirSync(pkg);
+  for(const file of ["__init__", "sessions", "cli"]) writeFileSync(join(pkg,file+".py"),"");
+  process.env.WORKSTATION_EVOSCI_WORKDIR=dir;
+  process.env.WORKSTATION_EVOSCI_BIN=join(dir,"missing-cli");
+  process.env.WORKSTATION_EVOSCI_PYTHON_BIN="python3";
+  process.env.PYTHONPATH=site;
+  process.env.VLLM_HUST_API_KEY="test-only";
+  process.env.WORKSTATION_EVOSCI_MODEL="fixed";
+  vi.stubGlobal("fetch",vi.fn(async()=>Response.json({data:[{id:"fixed"}]})));
+  const python=resolvePythonBinary()!;
+  expect(await probeEvoScientistRuntime(python,dir,true)).toBe(false);
+  writeFileSync(join(pkg,"__main__.py"),"raise RuntimeError('probe must not run tasks')");
+  process.env.WORKSTATION_EVOSCI_WORKDIR=tempDir();
+  expect(await getEvoScientistIntegrationStatus()).toMatchObject({ready:true,commandMode:"python-module"});
+  expect(resolveEvoScientistCommand("task",process.env.WORKSTATION_EVOSCI_WORKDIR).slice(0,3))
+    .toEqual([python,"-m","EvoScientist"]);
 });

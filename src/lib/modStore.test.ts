@@ -15,7 +15,7 @@ it("requires explicit storage and rejects root/symlink paths", async () => {
   vi.stubEnv("WORKSTATION_MOD_DIR", ""); await expect(modRoot()).rejects.toThrow();
   expect((await getModCatalog(false)).storageReady).toBe(false);
   vi.stubEnv("WORKSTATION_MOD_DIR", "/"); await expect(modRoot()).rejects.toThrow();
-  await symlink(root, path.join(root, "alias")); vi.stubEnv("WORKSTATION_MOD_DIR", path.join(root, "alias")); await expect(modRoot()).rejects.toThrow();
+  await symlink(root, path.join(root, "alias"), process.platform === "win32" ? "junction" : "dir"); vi.stubEnv("WORKSTATION_MOD_DIR", path.join(root, "alias")); await expect(modRoot()).rejects.toThrow();
 });
 it("does not expose receipt internals or task logs to anonymous users", async () => {
   await mkdir(path.join(root, "bidkv/env/bin"), {recursive: true});
@@ -101,4 +101,20 @@ it("keeps artifact storage separate from runtime state",async()=>{
     vi.stubEnv("WORKSTATION_MOD_RUNTIME_DIR",location);
     await expect(modRoot()).rejects.toThrow();
   }
+});
+
+it("keeps read-only mounts readable without permitting any writes, including admin requests", async () => {
+  const { startRuntimePreparation } = await import("./modRuntimeStore");
+  for (const mode of ["read-only", "unknown", ""]) {
+    vi.stubEnv("WORKSTATION_MOD_ACCESS", mode);
+    expect(await getModCatalog(true)).toMatchObject({storageReady: true, storageReadOnly: true});
+    for (const action of ["install", "configure", "enable", "disable", "uninstall", "run"] as const) {
+      await expect(startModAction("bidkv", action, {}, true)).rejects.toMatchObject({status: 403});
+    }
+    await expect(startRuntimePreparation("fixture", "bidkv", true)).rejects.toMatchObject({status: 403});
+    expect((await POST(new Request("http://localhost/api/mods", {method: "POST",
+      headers: {"x-workstation-admin-token": "test-secret"},
+      body: JSON.stringify({id:"bidkv",action:"uninstall"})}))).status).toBe(403);
+  }
+  expect(await (await import("node:fs/promises")).readdir(root)).toEqual([]);
 });

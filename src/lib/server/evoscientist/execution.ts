@@ -62,6 +62,7 @@ export async function prepareEvoScientistExecution(options: {
     options.model || threadMetadata?.model || undefined
   );
   const integration = await getEvoScientistIntegrationStatus(capability.id);
+  if (!integration.ready) throw new Error("科研任务环境尚未就绪。");
   const apiKey = getEvoScientistApiKey();
   const baseUrl = getEvoScientistBaseUrl();
   const configRoot = createEvoScientistConfigRoot({

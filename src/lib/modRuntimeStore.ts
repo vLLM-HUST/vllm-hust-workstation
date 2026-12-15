@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { MOD_CATALOG, MOD_MANAGER_SHA } from "./modCatalog";
 import { assessModCompatibility, assessTargetArtifactCompatibility, currentCompatibility } from "./modCompatibility";
 import { describeHostTarget } from "./hostBrokerClient";
-import { ModError, modRoot } from "./modStore";
+import { ModError, modRoot, modReadOnly, requireModWrite } from "./modStore";
 import { getRuntimeProvenance } from "./runtimeProvenance";
 import { fetchUpstreamModels } from "./upstream";
 import type { ModPreparationTask, ModRuntimePayload } from "./modRuntimeTypes";
@@ -166,14 +166,15 @@ export async function getModRuntime(administrator: boolean): Promise<ModRuntimeP
   const lifecycle = { status: "unavailable" as const, brokerAvailable: broker.available, instanceRegistered: broker.registered,
     identityLive: Boolean(verified), rollbackReady: false, oneUseAuthorization: false,
     reason: !verified ? "实例身份待核验。" : !broker.registered ? "当前实例尚未纳入运行控制。" : "回滚基线尚未验收。" };
-  return { administrator, target, preparationAvailable: Boolean(root && verified), applicationAvailable: false, lifecycle, mods,
-    message: !verified ? "实例身份暂未核验，准备操作已暂停。" : !root ? "实例制品存储尚未就绪。" : "运行环境可准备；服务切换需通过全部运行门控。",
+  return { administrator, target, preparationAvailable: Boolean(root && verified && !modReadOnly()), applicationAvailable: false, lifecycle, mods,
+    message: !verified ? "实例身份暂未核验，准备操作已暂停。" : !root ? "实例制品存储尚未就绪。" : modReadOnly() ? "当前 Mod 存储为只读，实例准备已关闭。" : "运行环境可准备；服务切换需通过全部运行门控。",
     tasks: root && administrator ? (await taskRecords(root)).filter(task => task.targetId === target.id).slice(0, 30).map(task => projectTask(task, verified ? {
       imageId: provenance.image!.id, containerId: provenance.container!.id, startedAt: provenance.container!.startedAt,
     } : undefined)) : [] };
 }
 
 export async function startRuntimePreparation(targetId: string, modId: string, riskAcknowledged = false): Promise<ModPreparationTask> {
+  requireModWrite();
   const config = await runtimeConfig();
   if (!config || config.target.id !== targetId) throw new ModError("实例未登记。", 404);
   const mod = MOD_CATALOG.find(item => item.id === modId);

@@ -43,15 +43,39 @@ def lookup(path, trace):
         raise ValueError("invalid trace")
     db = sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro", uri=True, timeout=1)
     try:
-        rows = db.execute("""SELECT requested_model,model_id,status FROM request_events
+        db.execute("BEGIN")
+        rows = db.execute("""SELECT requested_model,model_id,status,error_kind,backend_id FROM request_events
             WHERE trace_id=? and method='POST' and path='/v1/responses' LIMIT 2""", (trace,)).fetchall()
         if len(rows) != 1:
             return None
-        span = db.execute("""SELECT json_extract(attributes_json, '$.attempt') FROM trace_spans
-            WHERE trace_id=? and span_name='upstream.headers' ORDER BY id DESC LIMIT 1""", (trace,)).fetchone()
-        requested, selected, status = rows[0]
+        requested, selected, status, error, backend = rows[0]
+        # A 200 header can precede an interrupted stream. Require the final
+        # successful attempt and its terminal span in the same ledger snapshot.
+        spans = db.execute("""SELECT span_name,attributes_json FROM trace_spans
+            WHERE trace_id=? AND span_name IN ('upstream.headers','upstream.stream')
+            ORDER BY id LIMIT 66""", (trace,)).fetchall()
+        if (error is not None or not backend or not 2 <= len(spans) <= 65
+                or spans[-1][0] != 'upstream.stream'):
+            return None
+        if any(not isinstance(data, str) for _, data in spans):
+            return None
+        terminal = json.loads(spans[-1][1])
+        if not isinstance(terminal, dict) or terminal.get("result") != "complete":
+            return None
+        for attempt, (kind, data) in enumerate(spans[:-1]):
+            item = json.loads(data)
+            if (kind != "upstream.headers" or not isinstance(item, dict)
+                    or type(item.get("attempt")) is not int or item["attempt"] != attempt):
+                return None
+            code = item.get("status")
+            if attempt == len(spans)-2:
+                if code != 200 or item.get("backend_id") != backend or item.get("result") == "error":
+                    return None
+            elif not ((type(code) is int and 500 <= code <= 599) or
+                      (code is None and item.get("result") == "error")):
+                return None
         return dict(trace=trace, requested=requested, selected=selected, status=status,
-                    attempt=span[0] if span else None)
+                    attempt=len(spans)-2)
     finally:
         db.close()
 
