@@ -56,11 +56,6 @@ async (page) => {
       await page.keyboard.press('Escape');
       if(await page.getByRole('dialog').count())throw new Error('Escape did not close');
       if(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label'))!=='打开模型库')throw new Error('focus not restored');
-      await page.getByRole('button',{name:'打开 EvoScientist 任务与日志',exact:true}).click();
-      await page.getByRole('button',{name:'启动研究任务',exact:true}).waitFor();
-      await page.getByText('实际模型：zai-org/GLM-4-32B-0414',{exact:true}).waitFor();
-      await capture(size+'-'+theme+'-tasks');
-      await page.keyboard.press('Escape');
       if(size==='mobile') {
         await page.getByRole('button',{name:'打开运行状态',exact:true}).click();
         await capture(size+'-'+theme+'-monitor');

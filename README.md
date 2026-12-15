@@ -41,7 +41,6 @@ NPU4-7 未用于这些 Mod 的验证。
 - **实时流式对话** — 接入任意 `vllm-hust-gateway`（OpenAI 兼容接口）
 - **实时监控面板** — TPS、延迟、GPU 利用率、显存趋势图
 - **GenNova 推理开关** — 根据模型、硬件与负载自动匹配优化组合，并以 Frontier 实测对照展示吞吐和时延收益
-- **EvoScientist Embedded Chat** — 直接在工作站里调用 EvoScientist CLI，会话化执行自动科研任务
 - **Prometheus 监控端点** — 内置 `/metrics`，可直接接入 Prometheus 抓取
 - **白牌化** — 品牌名 / Logo / 主题色可通过 `.env` 配置
 - **Node Web 运行时** — 前后端统一使用 Next.js Route Handlers；可选 Mod 安装功能另需 Python 3.10+ / venv / pip
@@ -289,19 +288,6 @@ npm run build
 采集集成测试只使用临时目录中的 fake Docker，覆盖成功、失败保留旧凭据、容器更换或停止、
 锁与标签不一致、超时、非法容器名和并发原子写入，不访问真实推理服务。
 
-### EvoScientist 运行环境
-
-EvoScientist 要求 Python 3.11 或更高版本。建议在其仓库中使用锁文件创建独立
-环境，Workstation 会自动优先选择该项目的 `.venv/bin/python`：
-
-```bash
-cd /path/to/EvoScientist
-uv sync --frozen --no-dev
-```
-
-也可通过 `WORKSTATION_EVOSCI_PYTHON_BIN` 指定其它完整环境。状态探测会真实
-导入 sessions 与 CLI 模块，解释器版本或依赖不兼容时不会再误报 ready。
-
 如不希望每次启动都弹出模型选择菜单，可在 `.env` 中设置：
 
 ```dotenv
@@ -324,21 +310,6 @@ WORKSTATION_TOOL_CALL_PARSER=hermes
 ```
 
 未显式设置时，quickstart 会按模型自动选择默认 parser：Qwen2.5 / QwQ 使用 `hermes`，Qwen3-Coder 使用 `qwen3_xml`，Llama 3.2 使用 `pythonic`，Llama 4 使用 `llama4_pythonic`，其余模型默认 `openai`。
-
-工作站内嵌 EvoScientist 现在会自动通过后端调用 EvoSci CLI，并为每次请求临时注入一份 EvoScientist 配置：
-
-- provider 固定为 `custom-openai`
-- `base_url` 默认继承 `VLLM_HUST_BASE_URL` 并自动补齐 `/v1`
-- `api_key` 默认继承 `VLLM_HUST_API_KEY`，未设置时使用 `not-required`
-- `model` 优先使用当前工作站模型，并自动对齐到后端真实 served model id（例如把 `Qwen2.5-7B-Instruct` 解析为 `Qwen/Qwen2.5-7B-Instruct`）
-
-如需覆盖这些默认值，可在 `.env` 中追加：
-
-```dotenv
-WORKSTATION_EVOSCI_BASE_URL=http://localhost:8080/v1
-WORKSTATION_EVOSCI_API_KEY=not-required
-WORKSTATION_EVOSCI_MODEL=Qwen/Qwen2.5-7B-Instruct
-```
 
 如需单独启动本地 vllm-hust OpenAI 服务，请在 vllm-hust 仓库中直接执行原生 `vllm-hust serve` 命令。
 
@@ -367,21 +338,6 @@ APP_FRAME_ANCESTORS=https://vllm-hust.sage.org.ai https://your-website-domain
 ```bash
 # 必需：确保本机 8080 上有可用的 vllm-hust OpenAI 接口
 curl http://127.0.0.1:8080/v1/models
-
-# 必需：EvoScientist 侧已配置好 provider/model（在 EvoScientist 配置文件中）
-cat ~/.config/evoscientist/config.yaml
-```
-
-可在 `.env` 中调整嵌入调用参数：
-
-```bash
-WORKSTATION_EVOSCI_BIN=EvoSci
-# 可选：若 EvoSci 不在 PATH，或需切换到独立 Python 环境
-# WORKSTATION_EVOSCI_PYTHON_BIN=/path/to/EvoSci/bin/python
-WORKSTATION_EVOSCI_WORKDIR=/path/to/EvoScientist
-WORKSTATION_EVOSCI_TIMEOUT_MS=180000
-# 后端未在 /v1/models 返回上下文能力时才需要显式配置：
-# WORKSTATION_EVOSCI_CONTEXT_WINDOW_TOKENS=32768
 ```
 
 ---
@@ -393,7 +349,6 @@ WORKSTATION_EVOSCI_TIMEOUT_MS=180000
 | `POST /api/chat` | `POST /v1/chat/completions` | 流式对话（SSE 透传） |
 | `GET  /api/models` | `GET /v1/models` | 模型列表下拉（上游离线时返回兜底模型并显式标记离线） |
 | `GET  /api/metrics` | `GET /v1/stats` + `GET /metrics` | 监控面板 JSON 聚合 |
-| `POST /api/evoscientist/chat` | `EvoSci -p ...` | 内嵌 EvoScientist 对话调用（CLI 桥接） |
 | `GET  /metrics` | Workstation internal registry | Prometheus 抓取端点 |
 
 > `quickstart.sh` 会先做一次真实推理探测，而不是只看 `/health`。因此本地若只有空 gateway、没有健康 engine，也会被判定为“未就绪”并自动修复。
@@ -643,7 +598,7 @@ WORKSTATION_AUTO_REPAIR_BACKEND_RUNTIME=true
 
 说明：
 
-- 默认 scope 是 `local`，覆盖当前这套采购/交付相关仓库：`vllm-hust`、`vllm-hust-workstation`、`vllm-hust-website`、`vllm-hust-docs`、`vllm-ascend-hust`、`vllm-hust-dev-hub`、`vllm-hust-benchmark`、`EvoScientist`
+- 默认 scope 是 `local`，覆盖当前这套采购/交付相关仓库：`vllm-hust`、`vllm-hust-workstation`、`vllm-hust-website`、`vllm-hust-docs`、`vllm-ascend-hust`、`vllm-hust-dev-hub`、`vllm-hust-benchmark`
 - 如果要把 `reference-repos/` 里的 upstream 仓库一起搜，用 `--scope upstream` 或 `--scope all`
 - 底层直接使用 `rg`，不依赖 semantic index
 

@@ -9,7 +9,7 @@ it("keeps primary controls reachable and dismisses secondary tools on Escape/out
   const root=createRoot(host), hub=vi.fn(), metrics=vi.fn(), inference=vi.fn();
   try {
     await act(async()=>root.render(<Header brandName="WS" brandLogo={null} accentColor="#0f766e" model="model-a" models={["model-a"]}
-      liveModelSwitchSupported onModelChange={()=>{}} onOpenModelHub={hub} onOpenAgentLab={()=>{}} onOpenMetrics={metrics}
+      liveModelSwitchSupported onModelChange={()=>{}} onOpenModelHub={hub} onOpenMetrics={metrics}
       onOpenInference={inference} theme="dark" onToggleTheme={()=>{}} serviceStatus="online" />));
     const tools=host.querySelector("details")!, summary=tools.querySelector("summary")!;
     await act(async()=>summary.click()); expect(tools.open).toBe(true);

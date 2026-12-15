@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Activity, Bot, Boxes, ChevronRight, FlaskConical, MessageSquareText, Puzzle, Zap } from "lucide-react";
+import { Activity, Boxes, ChevronRight, FlaskConical, MessageSquareText, Puzzle, Zap } from "lucide-react";
 import type { MetricsSnapshot, ServiceProbeStatus } from "@/types";
 
 interface RailProps {
@@ -14,12 +14,11 @@ interface RailProps {
   onModelChange: (id: string) => void;
   metrics: MetricsSnapshot | null;
   onHub: () => void;
-  onLab?: () => void;
   researchEnabled?: boolean;
   onMetrics: () => void;
 }
 
-export default function WorkspaceRail({path, model, status, metrics, children, onHub, onLab, researchEnabled, onMetrics}: RailProps) {
+export default function WorkspaceRail({path, model, status, metrics, children, onHub, researchEnabled, onMetrics}: RailProps) {
   const online = status === "online" && !!model;
   return (
     <aside className="ws-rail">
@@ -27,7 +26,6 @@ export default function WorkspaceRail({path, model, status, metrics, children, o
         <h2>工作空间</h2>
         <Link href="/" scroll={false} aria-current={path === "/" ? "page" : undefined}><MessageSquareText/>智能对话</Link>
         {researchEnabled && <Link href="/research" scroll={false} aria-current={path === "/research" ? "page" : undefined}><FlaskConical/>研究模式</Link>}
-        {onLab && <button onClick={onLab} title="EvoScientist 任务与日志"><Bot/>科研任务<small>EvoScientist</small></button>}
         <h2>推理管理</h2>
         <button onClick={onHub}><Boxes/>模型库</button>
         <Link href="/mods" scroll={false} aria-current={path === "/mods" ? "page" : undefined}><Puzzle/>Mod 中心</Link>

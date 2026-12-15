@@ -59,7 +59,7 @@ def run(browser,width,origin):
         research=page.locator('a[href="/research"]:visible')
         lab=page.locator('button:visible').filter(has_text="EvoScientist")
         expect(research).to_have_count(int(key=="research"))
-        expect(lab).to_have_count(int(key=="lab"))
+        expect(lab).to_have_count(0)  # stale feature responses cannot restore retired tools
         if mobile:label("更多工具").click()
         expect(page.locator(".desk-check")).to_have_count(int(key=="advisory"))
     assert not audits

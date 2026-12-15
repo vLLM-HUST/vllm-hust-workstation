@@ -7,7 +7,6 @@ import {
   isLocalBackendControlEnabled,
   isUnifiedRouterMode,
 } from "@/lib/config";
-import { getEvoScientistIntegrationStatus } from "@/lib/server/evoscientist";
 import { fetchUpstreamEngineProbe, fetchUpstreamModels } from "@/lib/upstream";
 import type { LocalServiceStatus } from "@/types";
 
@@ -79,7 +78,6 @@ async function getLocalServiceStatus(): Promise<LocalServiceStatus> {
     recommendedAction = "restart";
   }
 
-  const evoScientist = await getEvoScientistIntegrationStatus(currentModel ?? desiredModel);
 
   return {
     baseUrl: SERVER_CONFIG.baseUrl,
@@ -92,7 +90,6 @@ async function getLocalServiceStatus(): Promise<LocalServiceStatus> {
     managedRestartAvailable: Boolean(!localControlEnabled && managedBackendUnit() && process.env.WORKSTATION_ADMIN_TOKEN),
     backendLogFile: path.join(process.cwd(), ".logs", "vllm-hust-serve.log"),
     frontendLogFile: path.join(process.cwd(), ".logs", "workstation-dev.log"),
-    evoScientist,
   };
 }
 

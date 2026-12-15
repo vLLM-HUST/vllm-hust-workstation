@@ -345,16 +345,6 @@
 .ws-filter input { flex: 1; background: transparent; min-width: 0; }
 .ws-filter label:focus-within { border-color: var(--ws-mint); }
 .ws-filter input:focus-visible { outline: 0 !important; }
-.ws-app [aria-label="EvoScientist 任务与日志"]>div:first-child { background: var(--surface); border-color: var(--border); }
-.ws-app [aria-label="EvoScientist 任务与日志"]>div:has(.ws-evo-setup) { max-width: 790px; }
-.ws-evo-setup { margin: auto; width: min(100%,540px); padding: 40px 24px; overflow-y: auto; }
-.ws-evo-setup>svg { color: var(--ws-mint); }
-.ws-evo-setup h2 { margin-top: 12px; font-size: 23px; font-weight: 600; }
-.ws-evo-setup p { color: var(--text-secondary); font-size: 14px; line-height: 1.8; margin: 12px 0 24px; }
-.ws-evo-setup div { display: flex; justify-content: space-between; font-size: 13px; border-top: 1px solid var(--border); padding-block: 12px; }
-.ws-evo-setup b { font-weight: 500; color: var(--text-muted); }
-.ws-evo-setup button { display: inline-flex; align-items: center; gap: 6px; margin-top: 18px; background: var(--ws-mint); padding: 8px 14px; border-radius: 8px; font-size: 14px; color: var(--app-bg); }
-.ws-evo-setup button:hover { filter: brightness(1.08); }
 @media(max-width:720px) {
   .ws-availability [data-hardware-details] { width: 100%; }
   .ws-availability [data-hardware-details]>div { max-width: 100%; width: 100%; }

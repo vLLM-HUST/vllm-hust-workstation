@@ -124,14 +124,6 @@ export default function LocalServiceCard() {
     status.currentModel !== status.desiredModel
       ? "当前服务模型与部署配置不同；当前健康实例保持不变。如需变更，由管理员通过平台部署流程操作。"
       : null;
-  const evoStatus = status?.evoScientist;
-  const evoStatusTone = !evoStatus
-    ? "app-text-muted"
-    : evoStatus.ready && status?.inferenceReady
-      ? "text-emerald-200"
-      : evoStatus.commandMode === "unavailable"
-        ? "text-red-200"
-        : "text-amber-200";
 
   return (
     <div className="app-card min-w-0 max-w-full space-y-3 rounded-xl p-4 [overflow-wrap:anywhere]">
@@ -151,18 +143,6 @@ export default function LocalServiceCard() {
         <p>目标：{status?.isLocalTarget === false ? "平台内部服务" : status?.baseUrl ?? "加载中"}</p>
         <p>服务探测模型：{status ? modelDisplayName(status.currentModel ?? status.desiredModel ?? "未探测到") : "正在核验"}</p>
       </div>
-
-      <details className="app-card-flat rounded-xl p-3 text-xs leading-5">
-        <summary className={`cursor-pointer font-medium ${evoStatusTone}`}>
-          EvoScientist · {!evoStatus ? "加载中" : evoStatus.ready && status?.inferenceReady ? "链路就绪" : "链路待就绪"}
-        </summary>
-        <div className="app-text-muted mt-2 space-y-1">
-          <p>后端绑定：{status?.isLocalTarget === false ? "平台共享推理服务" : evoStatus?.baseUrl ?? "加载中"}</p>
-          <p>模型：{modelDisplayName(evoStatus?.resolvedModel ?? evoStatus?.configuredModel ?? "待探测")}</p>
-          <p>启动：{evoStatus?.commandMode === "binary" ? "EvoSci 可执行文件" : evoStatus?.commandMode === "python-module" ? "Python 模块回退" : "未找到可用命令"}</p>
-          <p>搜索：{evoStatus?.searchEnabled ? "已启用" : "已关闭"}</p>
-        </div>
-      </details>
 
       {message ? <p className="text-xs text-cyan-200/90 leading-5">{message}</p> : null}
   {mismatchHint ? <p className="text-xs text-amber-200/90 leading-5">{mismatchHint}</p> : null}

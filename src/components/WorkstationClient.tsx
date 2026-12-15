@@ -21,7 +21,6 @@ import ChatPanel from "@/components/ChatPanel";
 import MetricsDashboard from "@/components/MetricsDashboard";
 import InferenceSidebar, { type ProcessStep } from "@/components/InferenceSidebar";
 import ModelHubModal from "@/components/ModelHubModal";
-import AgentLabModal from "@/components/AgentLabModal";
 import type { AppConfig, Message, MetricsSnapshot, SearchResult, ServiceProbeStatus } from "@/types";
 import type { RuntimeProvenance } from "@/lib/runtimeProvenance";
 import {
@@ -157,7 +156,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
   const [evidence,setEvidence] = useState<{selected:number[]; notice:string; id:string}>();
   const [searchQuery, setSearchQuery] = useState("");
   const [modelHubOpen, setModelHubOpen] = useState(false);
-  const [features, setFeatures] = useState({research:false, advisory:false, lab:false});
+  const [features, setFeatures] = useState({research:false, advisory:false});
   useEffect(() => {
     const controller = new AbortController();
     const refresh = async () => {
@@ -165,9 +164,9 @@ export default function WorkstationClient({ config, children }: { config: AppCon
       try {
         const res = await fetch("/api/features", { cache: "no-store", signal: controller.signal });
         const data = res.ok ? await res.json() : {};
-        setFeatures({ research: data.research === true, advisory: data.advisory === true, lab: data.lab === true });
+        setFeatures({ research: data.research === true, advisory: data.advisory === true });
       } catch {
-        if (!controller.signal.aborted) setFeatures({research:false, advisory:false, lab:false});
+        if (!controller.signal.aborted) setFeatures({research:false, advisory:false});
       }
     };
     void refresh();
@@ -179,7 +178,6 @@ export default function WorkstationClient({ config, children }: { config: AppCon
       document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
-  const [agentLabOpen, setAgentLabOpen] = useState(false);
   const [metricsOpen, setMetricsOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>("dark");
   const [runtimeProvenance, setRuntimeProvenance] = useState<RuntimeProvenance>(unavailableProvenance);
@@ -679,7 +677,6 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         onModelChange={chooseModel}
         onOpenModelHub={() => setModelHubOpen(true)}
         researchEnabled={features.research}
-        onOpenAgentLab={features.lab ? () => setAgentLabOpen(true) : undefined}
         onOpenMetrics={() => { setPanelOpen(false); setMetricsOpen(true); }}
         onOpenInference={() => { setMetricsOpen(false); setPanelOpen(true); }}
         theme={theme}
@@ -690,7 +687,6 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         <WorkspaceRail path={path} model={displayedModel} models={models} status={displayedServiceStatus}
           canSwitch={liveModelSwitchSupported} onModelChange={chooseModel} metrics={metrics}
           onHub={() => setModelHubOpen(true)} researchEnabled={features.research}
-          onLab={features.lab ? () => setAgentLabOpen(true) : undefined}
           onMetrics={() => { setPanelOpen(false); setMetricsOpen(true); }}
         >
           <Recent {...historyActions} show={()=>setHistoryOpen(true)}/>
@@ -824,12 +820,6 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         open={modelHubOpen}
         currentModel={displayedModel}
         onClose={() => setModelHubOpen(false)}
-      />
-      <AgentLabModal
-        open={agentLabOpen}
-        currentModel={displayedModel}
-        accentColor={accentColor}
-        onClose={() => setAgentLabOpen(false)}
       />
     </div>
   );

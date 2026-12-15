@@ -1391,8 +1391,7 @@ start_full_stack_if_needed() {
       serve_args+=(--no-enable-chunked-prefill)
     fi
 
-    # Workstation-local stacks should keep tool calling enabled for agent flows
-    # such as EvoScientist even when `serve --help` probing is unreliable.
+    # Respect explicit tool calling settings even when help probing is unreliable.
     if [[ "$enable_auto_tool_choice" == "true" ]]; then
       serve_args+=(--enable-auto-tool-choice)
     fi
