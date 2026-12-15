@@ -6,9 +6,7 @@ const upstream = vi.hoisted(() => ({
   fetchUpstreamEngineProbe: vi.fn(),
   fetchUpstreamModels: vi.fn(),
 }));
-const evoScientist = vi.hoisted(() => ({ getEvoScientistIntegrationStatus: vi.fn() }));
 vi.mock("node:child_process", () => child);
-vi.mock("@/lib/server/evoscientist", () => evoScientist);
 vi.mock("@/lib/upstream", () => upstream);
 
 import { GET, POST } from "./route";
@@ -28,7 +26,6 @@ beforeEach(() => {
   vi.stubEnv("WORKSTATION_LOCAL_BACKEND_CONTROL_ENABLED", "true");
   upstream.fetchUpstreamModels.mockResolvedValue({ reachable: true, status: 200, durationSeconds: 0.01, ids: ["model-a", "model-b"] });
   upstream.fetchUpstreamEngineProbe.mockResolvedValue({ reachable: true, status: 200, durationSeconds: 0.01, state: "healthy", modelIds: ["engine-model"] });
-  evoScientist.getEvoScientistIntegrationStatus.mockResolvedValue({ ready: true });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -55,6 +52,7 @@ it("skips engine management status probes in unified router mode", async () => {
   vi.stubEnv("WORKSTATION_LOCAL_BACKEND_CONTROL_ENABLED", "false");
   const data = await (await GET()).json();
   expect(upstream.fetchUpstreamEngineProbe).not.toHaveBeenCalled();
+  expect(data).not.toHaveProperty("evoScientist");
   expect(data.gatewayReachable).toBe(true);
   expect(data.inferenceReady).toBe(true);
   expect(data.currentModel).toBe("model-a");

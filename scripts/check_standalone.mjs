@@ -71,6 +71,11 @@ try {
     await new Promise(resolve => setTimeout(resolve, 250));
   }
   if (!passed) throw new Error("Standalone catalog probe timed out: " + output);
+  for (const route of ["chat", "stream", "context", "admin"]) {
+    const response = await fetch(`http://127.0.0.1:${port}/api/evoscientist/${route}`, {redirect:"manual"});
+    if (response.status !== 404) throw new Error("Retired task route remains in the candidate: " + route);
+    await response.body?.cancel();
+  }
   const mods = await fetch(`http://127.0.0.1:${port}/api/mods`);
   const modCatalog = await mods.json();
   if (!mods.ok || !Array.isArray(modCatalog.catalog) || modCatalog.administrator) throw new Error("Standalone Mod catalog failed");

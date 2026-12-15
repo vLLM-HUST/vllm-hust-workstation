@@ -52,7 +52,6 @@ collect_roots() {
     append_if_dir "$WORKSPACE_HOME/vllm-ascend-hust"
     append_if_dir "$WORKSPACE_HOME/vllm-hust-dev-hub"
     append_if_dir "$WORKSPACE_HOME/vllm-hust-benchmark"
-    append_if_dir "$WORKSPACE_HOME/EvoScientist"
   fi
 
   if [[ "$scope" == "upstream" || "$scope" == "all" ]]; then

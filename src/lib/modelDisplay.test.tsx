@@ -28,7 +28,7 @@ it("renders hardware-free option text but preserves the exact values selected fo
   const host=document.createElement("div");
   host.innerHTML=renderToStaticMarkup(<Header brandName="test" brandLogo={null} accentColor="#6366f1"
     model={ids[0]} models={ids} liveModelSwitchSupported onModelChange={noop} onOpenModelHub={noop}
-    onOpenAgentLab={noop} onOpenMetrics={noop} onOpenInference={noop} theme="light"
+    onOpenMetrics={noop} onOpenInference={noop} theme="light"
     onToggleTheme={noop} serviceStatus="online" />);
   const options=[...host.querySelectorAll("option")];
   expect(options.map(item=>item.value)).toEqual(ids);

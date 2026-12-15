@@ -1,13 +1,11 @@
 import { localServiceReady } from "@/lib/server/optionalServices";
-import { getEvoScientistIntegrationStatus } from "@/lib/server/evoscientist";
 
 export const dynamic = "force-dynamic";
 async function probe() {
-  const [research, advisory, lab] = await Promise.all([
+  const [research, advisory] = await Promise.all([
     localServiceReady("research"), localServiceReady("advisory"),
-    getEvoScientistIntegrationStatus().then(status => status.ready).catch(() => false),
   ]);
-  return { research, advisory, lab };
+  return { research, advisory };
 }
 
 let cached: { until: number; result: ReturnType<typeof probe> } | undefined;
