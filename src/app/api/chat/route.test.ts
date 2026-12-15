@@ -425,3 +425,27 @@ it("does not invent a window diagnosis for a generic engine rejection",async()=>
   expect(res.status).toBe(400);
   expect((await res.json()).error).toMatch(/未说明具体原因.*如上下文过长/);
 });
+
+it.each([false,true])("returns an opaque trace without exposing topology, stream=%s",async stream=>{
+ const id="a1".repeat(16);
+ const headers={"X-Trace-Id":id,"X-Sage-Private":"private-container","X-GenNova-Worker-ID":"private-worker"};
+ vi.stubGlobal("fetch",vi.fn().mockResolvedValue(stream?
+   new Response(RESPONSES_SSE,{headers:{...headers,"Content-Type":"text/event-stream"}}):
+   Response.json({model:"Qwen3.8-27B",status:"completed",output_text:"ok"},{headers})));
+ const res=await POST(request(stream));
+ expect(res.headers.get("X-Trace-Id")).toBe(id);
+ expect(res.headers.has("X-Sage-Private")).toBe(false);
+ expect(res.headers.has("X-GenNova-Worker-ID")).toBe(false);
+ const text=await res.text();
+ expect(text).toContain(id);
+ expect(text).not.toContain("ws-responses-proxy");
+ expect(text).not.toContain("private-worker");
+});
+it("never echoes an arbitrary trace or response id",async()=>{
+ vi.stubGlobal("fetch",vi.fn().mockImplementation(()=>Response.json({id:"private-container",status:"completed",output_text:"ok"},
+   {headers:{"X-Trace-Id":"private-container"}})));
+ const a=await POST(request(false)), b=await POST(request(false));
+ expect(a.headers.get("X-Trace-Id")).toMatch(/^[a-f0-9]{32}$/);
+ expect(a.headers.get("X-Trace-Id")).not.toBe(b.headers.get("X-Trace-Id"));
+ expect(await a.text()).not.toContain("private-container");
+});

@@ -301,7 +301,10 @@ export async function getRuntimeProvenance(): Promise<RuntimeProvenance> {
     const expected = process.env.WORKSTATION_RUNTIME_CONTAINER?.trim();
     if (expected && expected !== receipt.container?.name) return unavailable("采集容器与当前部署配置不一致");
     return verifyRuntimeProvenance(receipt, await inspectContainer(expected || receipt.container!.name));
-  } catch {
-    return unavailable("尚未生成可信运行来源 receipt");
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (code === "ENOENT") return unavailable("尚未生成可信运行来源 receipt");
+    if (code === "EACCES" || code === "EPERM") return unavailable("运行来源凭据不可读");
+    return unavailable("运行来源核验异常，当前实例待核验");
   }
 }

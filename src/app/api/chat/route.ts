@@ -120,6 +120,12 @@ export async function POST(req: NextRequest) {
       (performance.now() - upstreamStart) / 1000
     );
 
+    // A dedicated router generates a random 128-bit trace. Never forward
+    // backend addresses, credentials, opaque upstream response IDs or worker IDs.
+    const routerTrace = response.headers.get("X-Trace-Id");
+    const trace = routerTrace && /^[a-f0-9]{32}$/.test(routerTrace)
+      ? routerTrace : crypto.randomUUID().replaceAll("-", "");
+    const traceHeaders = { "X-Trace-Id": trace, "Cache-Control": "no-store" };
     if (!response.ok || !response.body) {
       const err = await response.text();
       const totalDurationSeconds = (performance.now() - requestStart) / 1000;
@@ -147,7 +153,7 @@ export async function POST(req: NextRequest) {
               }
             : undefined,
         },
-        { status: response.status || 502 }
+        { status: response.status || 502, headers: traceHeaders }
       );
     }
 
@@ -172,7 +178,7 @@ export async function POST(req: NextRequest) {
       recordApiRequest("/api/chat", "POST", completion.status === "completed" ? 200 : 502, totalDurationSeconds);
 
       return Response.json({
-        id: payload?.id,
+        id: trace,
         object: "chat.completion",
         model: responseModel(payload) || undefined,
         choices: [
@@ -193,17 +199,15 @@ export async function POST(req: NextRequest) {
         search: searchAttempted
           ? { query: searchQuery, results: searchResults, ...evidence }
           : undefined,
-      }, { status: ["empty", "failed", "interrupted"].includes(completion.status) ? 502 : 200 });
+      }, { status: ["empty", "failed", "interrupted"].includes(completion.status) ? 502 : 200, headers: traceHeaders });
     }
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     // The body is transformed: never forward upstream length/encoding headers.
     const headers = new Headers({ "Content-Type": "text/event-stream; charset=utf-8" });
-    response.headers.forEach((value, key) => {
-      if (key.startsWith("x-sage-")) headers.set(key, value);
-    });
-    headers.set("Cache-Control", "no-cache");
+    headers.set("X-Trace-Id", trace);
+    headers.set("Cache-Control", "no-cache, no-store");
     headers.set("Connection", "keep-alive");
 
     const sse = new ChatSseDecoder();
@@ -267,7 +271,7 @@ export async function POST(req: NextRequest) {
             }
             generatedText += delta.content;
             generatedReasoning += delta.reasoning;
-            send({ id: "ws-responses-proxy", object: "chat.completion.chunk",
+            send({ id: trace, object: "chat.completion.chunk",
               choices: [{ index: 0, delta, finish_reason: null }] });
           }
         };
@@ -286,7 +290,7 @@ export async function POST(req: NextRequest) {
               processEvents(decoder.decode(), true);
               const finishReason = terminal?.finishReason ?? "incomplete";
               const completion = classifyCompletion(generatedText, finishReason, terminal !== null);
-              send({ id: "ws-responses-proxy", object: "chat.completion.chunk", model: identity.value || undefined,
+              send({ id: trace, object: "chat.completion.chunk", model: identity.value || undefined,
                 choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
                 usage: chatUsage(terminal?.usage), completion });
               controller.enqueue(encoder.encode("data: [DONE]\n\n"));
@@ -302,7 +306,7 @@ export async function POST(req: NextRequest) {
         } catch {
           finalize("failed");
           if (!cancelled) {
-            send({ choices: [{ index: 0, delta: {}, finish_reason: "error" }],
+            send({ id: trace, choices: [{ index: 0, delta: {}, finish_reason: "error" }],
               error: { code: "upstream_stream_error", message: "上游响应中断，生成未完成。" } });
             controller.enqueue(encoder.encode("data: [DONE]\n\n"));
             controller.close();
