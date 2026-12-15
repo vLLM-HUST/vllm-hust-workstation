@@ -39,7 +39,7 @@ def job(phase,port,sha,prior=None):
     tools=root+"/app/workstation/tools"
     src=root+"/app/gennova-business/ws-rc13/src"
     if phase=="assets":
-        spec=common([(work,"/candidate",False),(auto+"/tools","/ops",True),(path(prior)+"/standalone","/prior",True)],["python3","-B","/ops/assets.py"])
+        spec=common([(work,"/candidate",False),(src,"/src",True),(auto+"/tools","/ops",True),(path(prior)+"/standalone","/prior",True)],["python3","-B","/ops/assets.py"])
     elif phase=="fixture":
         spec=common([(work,"/candidate",True),(auto+"/tools","/ops",True),(tools,"/tools",True),
             (src,"/src",True),(root+"/app/workstation/router/.venv","/venv",True)],
@@ -61,6 +61,10 @@ def job(phase,port,sha,prior=None):
                     raise RuntimeError(phase+" failed "+logs[-450:])
                 if phase=="fixture":check("PASS" in logs,"missing fixture verdict")
                 log(phase,"ok")
+                if phase=="assets":
+                    values=[json.loads(line[5:]) for line in logs.splitlines() if line.startswith("PAIR ")]
+                    check(len(values)==1,"missing router receipt")
+                    return values[0]
                 return
             time.sleep(4)
         raise RuntimeError("build timeout")

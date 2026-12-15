@@ -10,9 +10,13 @@ export class ModError extends Error { constructor(message: string, public status
 
 export async function modRoot(): Promise<string> {
   const root = process.env.WORKSTATION_MOD_DIR?.trim();
-  if (!root || !path.isAbsolute(root) || path.resolve(root) === "/") throw new ModError("Mod 存储未配置，请配置独立的 WORKSTATION_MOD_DIR。", 503);
+  if (!root || !path.isAbsolute(root) || path.resolve(root) === path.parse(path.resolve(root)).root) throw new ModError("Mod 存储未配置，请配置独立的 WORKSTATION_MOD_DIR。", 503);
   const info = await lstat(root);
   if (!info.isDirectory() || info.isSymbolicLink() || await realpath(root) !== path.resolve(root)) throw new ModError("Mod 存储必须为真实独立目录。", 503);
+  const runtime = process.env.WORKSTATION_MOD_RUNTIME_DIR?.trim();
+  if (runtime && [path.relative(root,runtime),path.relative(runtime,root)].some(part =>
+    !path.isAbsolute(part) && part !== ".." && !part.startsWith(".."+path.sep)))
+    throw new ModError("请将 Mod 制品和运行状态分开挂载。",503);
   await access(root, 6);
   return root;
 }
@@ -57,7 +61,9 @@ export async function getModCatalog(administrator: boolean): Promise<ModCatalogP
     return { ...mod, currentRuntimeState: state, stateError: administrator ? stateError : undefined,
       currentRuntimeCompatibility: currentCompatibility(qualification, state.runtimeEffective) };
   }));
-  return { catalog, administrator, storageReady: Boolean(root), tasks: root && administrator ? (await tasks(root)).slice(0, 20) : [], runtime: { status: "unverified", message: "尚未绑定可管理的推理实例。制品准备和启用意图仅保存在 Mod 库；不代表当前共享服务已加载。正式应用须将 Manager 与插件装入 vLLM 的同一运行环境，并经过目标版本、资源与重启审批。" } };
+  return { catalog, administrator, storageReady: Boolean(root),
+    storageIssue: administrator && !root ? (process.env.WORKSTATION_MOD_DIR?.trim() ? "unavailable" : "unconfigured") : undefined,
+    tasks: root && administrator ? (await tasks(root)).slice(0, 20) : [], runtime: { status: "unverified", message: "尚未绑定可管理的推理实例。制品准备和启用意图仅保存在 Mod 库；不代表当前共享服务已加载。正式应用须将 Manager 与插件装入 vLLM 的同一运行环境，并经过目标版本、资源与重启审批。" } };
 }
 
 export async function startModAction(id: string, action: ModAction, configuration?: unknown, riskAcknowledged = false): Promise<ModTask> {

@@ -42,6 +42,7 @@ interface ChatPanelProps {
   onDraft?: (s:string)=>void;
   picker?: PickerProps;
   onRevise?: (id:string,text?:string,model?:string)=>void;
+  instruction?: string;
   profile?: ChatProfile;
   sessionNotice?: string;
   onImportMessages?: (messages: Message[]) => void;
@@ -235,7 +236,7 @@ const exampleIcons = [BarChart3, Code2, FlaskConical];
 
 export default function ChatPanel({
   picker, onRevise, draft, onDraft, other, onChoose, onRate, onBranch, onCompact,
-  profile = {},
+  profile = {}, instruction,
   sessionNotice,
   onImportMessages,
   onAuditMessage,
@@ -438,7 +439,7 @@ export default function ChatPanel({
             )}
               </div>
             </details>
-            <Budget draft={plainText({content:input,files})} messages={selectedPath(messages)} profile={profile}>
+            <Budget instruction={instruction} draft={plainText({content:input,files})} messages={selectedPath(messages)} profile={profile}>
               {onCompact && messages.length>0 && <button className="desk-btn" disabled={loading||waiting}
                 onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");onCompact();}}>压缩上下文</button>}
             </Budget>

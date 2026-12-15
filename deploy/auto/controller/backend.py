@@ -1,4 +1,5 @@
 from jobs import *
+from pair import check_live, select
 gate="ws-auto-switch"
 def deploy(name,spec):
     submit(dict(apiVersion="apps/v1",kind="Deployment",metadata=dict(name=name,labels=labels(name)),
@@ -18,10 +19,21 @@ def switch_deploy():
 def appname(port):
     check(port in slots,"illegal port")
     return "ws-auto-web-"+str(port)
-def web(port,sha):
+def approved(row):
+    table=Path("router-bindings.json")
+    if row is None and not table.exists():return
+    check(row is not None and table.is_file(),"inconsistent controller/worker router approval")
+    expected=select(json.loads(table.read_bytes()),dict(source=row["source"],artifacts=row["artifacts"]))
+    check(expected==row,"router registration drift")
+    check_live(row,k)
+
+def web(port,sha,row=None):
+    approved(row)
     spec=json.loads(json.dumps(template))
     spec["volumes"][0]["hostPath"]["path"]=path(port)+"/standalone"
     c=spec["containers"][0]
+    if row:
+        c.setdefault("env",[]).append(dict(name="VLLM_HUST_BASE_URL",value="http://127.0.0.1:"+str(row["port"])))
     cmd=c["command"][2]
     check(cmd.count("PORT=3001 ")==1 and cmd.count("0100007F:0BB9")==1,"bad template")
     c["command"][2]=cmd.replace("PORT=3001 ",f"PORT={port} ").replace("0100007F:0BB9",f"0100007F:{port:04X}")
@@ -31,7 +43,8 @@ def web(port,sha):
     k("rollout","status","deploy/"+name,"--timeout=65s",timeout=80)
     meta=json.loads(k("exec","deploy/"+name,"--","cat","/root/.local/share/workstation/release-live/BUILD_SOURCE.json"))
     check(meta["base_commit"]==sha and re.fullmatch(r"[\w-]{4,80}",meta["build_id"]),"release metadata")
-    return dict(port=port,sha=sha,build=meta["build_id"],browser=meta["browser"],digest=meta["browser_sha256"])
+    if row:check(row["artifacts"]==meta["router_sha256"],"Web/router artifact mismatch")
+    return dict(port=port,sha=sha,router=row,build=meta["build_id"],browser=meta["browser"],digest=meta["browser_sha256"])
 def retire(port):
     name=appname(port)
     check(port not in [v["port"] for v in (state()["active"],state().get("previous")) if v],"slot protected")

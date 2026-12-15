@@ -47,7 +47,7 @@ export function validateAdvisoryReport(value: unknown, answer: string): Advisory
 export async function requestAnswerAdvisory(question: string, answer: string): Promise<AnswerAdvisory> {
   try {
     const response = await fetch("/api/advisory", {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", redirect: "error", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question, answer }), signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) throw new Error("Advisory unavailable");

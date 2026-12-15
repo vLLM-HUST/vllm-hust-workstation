@@ -595,3 +595,9 @@ passed. The deployed CLI repeated the same real read-only preflight at07:19:08Z;
 container and PID/start identities were unchanged. No new image build or inference
 transition was performed. The preceding Web bundle is recoverable at
 `/data/vllm-hust-workstation-shuhao/archive/pre-preflight-9d66437`.
+
+## 多模型站点部署检查
+
+制品目录与运行状态目录应分别挂载独立持久卷。绑定到专用实例时才挂载私有登记和只读部署证据。两个 Web 版本应使用同一对卷，升级和回退前暂停管理写入并分别快照，切换后逐项核对已安装摘要。回退 Web 不覆盖管理数据。隔离测试结束后仅清理测试卷。
+
+管理员读取 /api/mods 时，storageIssue 为 unconfigured 表示需设置 WORKSTATION_MOD_DIR，unavailable 表示需检查挂载、真实目录及服务用户读写权限。另检查 WORKSTATION_MOD_RUNTIME_DIR 的独立性、属主与 0700 权限。登记文件模式为 0600。不可将聚合网关冒充某个具体容器。所有权、模型、引擎构建、并行规格、部署代次或运行凭据缺失时保留未知状态，禁止跨实例沿用效果验收。恢复后先用只读身份确认变更被拒绝，再分别验收准备和应用权限。

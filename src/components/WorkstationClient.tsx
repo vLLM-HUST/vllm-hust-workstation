@@ -13,6 +13,7 @@ import Header from "@/components/Header";
 import { CompactChat } from "./CompactChat";
 import { asInput, includesImages, type Attachment } from "@/lib/attachments";
 import { selectedPath, selectAnswer, pendingChoice, branchAt, perTokenMs } from "@/lib/comparison";
+import { SessionInstruction } from "./SessionInstruction";
 import { ChatBar, ComparePicker } from "./ChatModels";
 import type { Profiles } from "@/lib/chatProfile";
 import WorkspaceRail from "./WorkspaceRail";
@@ -137,6 +138,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
 
   const [loading, setLoading] = useState(false);
   const session = useChatSession(loading);
+  const instruction = session.instruction;
   const { messages, setMessages, notice: sessionNotice, setModel: rememberModel } = session;
   const [historyOpen,setHistoryOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profiles>({});
@@ -386,6 +388,10 @@ export default function WorkstationClient({ config, children }: { config: AppCon
     async (text: string, previous = messages, target?:string, files?:Attachment[]) => {
       const targets = target ? [target] : [model,...(other?[other]:[])];
       if (abortRef.current || targets.some(id=>!id || !models.includes(id)) || pendingChoice(previous)) return;
+      if (instruction && targets.some(id=>profiles[id]?.system === false)) {
+        setSendError("所选模型不支持系统指令，请清除指令或切换模型。");
+        return;
+      }
       if(includesImages([...selectedPath(previous),{files}]) && targets.some(id=>!profiles[id]?.vision)) {
         setSendError("当前会话包含图片，请选择支持图片的模型，或新建纯文本会话。");
         return;
@@ -439,6 +445,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
             const path = selectedPath([...previous,userMsg]);
             const memo = path[0]?.role === "system" ? path[0].content : undefined;
             const history = path.filter(m => m.role !== "system").map(asInput);
+            if (instruction) history.unshift({role:"system",content:instruction});
 
             const res = await fetch("/api/chat", {
               method: "POST",
@@ -617,7 +624,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         abortRef.current=null;
       }
     },
-    [messages, model, models, other, profiles, rememberModel, searchOn, thinkingEnabled, setMessages]
+    [instruction, messages, model, models, other, profiles, rememberModel, searchOn, thinkingEnabled, setMessages]
   );
 
   const handleStop = useCallback(() => {
@@ -702,13 +709,14 @@ export default function WorkstationClient({ config, children }: { config: AppCon
         {/* Keep one composer and one set of service probes across all routes. */}
         <main hidden={!inChat} className="ws-chat-pane">
           <ChatBar picker={picker} onHub={()=>setModelHubOpen(true)}>
+            <SessionInstruction key={session.active.id} disabled={historyActions.busy} value={instruction} save={session.setInstruction}/>
             <ComparePicker picker={picker} other={other} setOther={setCompareId} busy={loading}/>
             <button className="desk-btn desk-mobile" aria-label="查看历史" onClick={()=>setHistoryOpen(true)}><History size={17}/></button>
             <button className="desk-btn desk-mobile" aria-label="新对话" onClick={historyActions.create} disabled={historyActions.busy}><SquarePen size={17}/></button>
           </ChatBar>
           <ChatPanel
             key={session.active.id}
-            profile={profiles[model]} picker={picker} other={other} onChoose={adopt}
+            instruction={instruction} profile={profiles[model]} picker={picker} other={other} onChoose={adopt}
             onRate={id=>setMessages(old=>old.map(m=>m.id===id?{...m,helpful:!m.helpful}:m))}
             draft={session.active.draft} onDraft={session.setDraft} onRevise={revise}
             sessionNotice={sendError||sessionNotice}

@@ -57,15 +57,20 @@ it("requires scoped credentials, keeps them out of storage and exposes raw reque
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value")!.set!.call(prompt,"raw fixture");
       prompt.dispatchEvent(new Event("input",{bubbles:true}));
     });
+    const digest="5fae6d9e3bf4726980adb39bcaa10ca500158271adbc63392b35bb393357a317", trace="1".repeat(32);
     let clock=0;
     vi.spyOn(performance,"now").mockImplementation(()=>clock);
     fetch.mockImplementationOnce(async()=>{
       clock=100;
       return new Response('data: {"choices":[{"text":"ok","finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
-        {headers:{"x-research-trace-id":"fixture-trace"}});
+        {headers:{"x-research-trace-id":trace,"x-research-backend":"physical","x-research-prompt-sha256":digest}});
     });
-    fetch.mockImplementationOnce(async()=>{ clock=900; return new Response(JSON.stringify({state:"completed"})); });
+    fetch.mockImplementationOnce(async()=>{ clock=900; return new Response(JSON.stringify({state:"completed",trace_id:trace,target:"physical",model:"physical-model",engine_model:"actual-model",chat_template_applied:false,prompt_sha256:digest})); });
     await act(async()=>[...host.querySelectorAll("button")].find(button=>button.textContent==="发送原始 prompt")!.click());
+    await vi.waitFor(async () => {
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+      expect(host.textContent).toContain("原始流正常结束");
+    });
     const sent=JSON.parse(fetch.mock.calls[1][1].body);
     expect(sent.prompt).toBe("raw fixture");
     expect(sent.stop).toEqual(["END"]);

@@ -2,7 +2,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Boxes, Check, ChevronDown, Cpu, Gauge } from "lucide-react";
 import { modelChoiceLabel } from "@/lib/modelDisplay";
-import { inputSize, type Profiles, type ChatProfile } from "@/lib/chatProfile";
+import { estimateTokens, inputSize, type Profiles, type ChatProfile } from "@/lib/chatProfile";
 import type { Message } from "@/types";
 
 export interface PickerProps {
@@ -69,11 +69,14 @@ export function ChatBar({picker, onHub, children}: {picker: PickerProps; onHub: 
   </div>;
 }
 
-export function Budget({messages,draft,profile,children}:{
+export function Budget({messages,draft,profile,children,instruction}:{
+  instruction?:string;
   messages:Message[]; draft:string; profile:ChatProfile; children?:ReactNode;
 }) {
   const ref = useDismiss();
-  const {prior,current,total} = inputSize(messages,draft);
+  const {prior,current} = inputSize(messages,draft);
+  const extra = instruction ? estimateTokens(instruction)+4 : 0;
+  const total = prior+current+extra;
   const {context,output} = profile;
   const pct = context ? total/context*100 : 0;
   return <details ref={ref} className="desk-pop desk-budget" data-warn={pct >= 80}>
@@ -84,9 +87,10 @@ export function Budget({messages,draft,profile,children}:{
       <b>上下文用量估计</b>
       {context && <progress value={total} max={context}/>}
       <p>历史约 {prior.toLocaleString()} · 本次输入约 {current.toLocaleString()} tokens</p>
+      {extra>0 && <p>会话指令约 {extra.toLocaleString()} tokens</p>}
       <p>上下文容量 {context?.toLocaleString() ?? "服务未报告"}{context && " · 余量约 "+Math.max(context-total,0).toLocaleString()}</p>
       <p>单次输出上限 {output ? output.toLocaleString()+" tokens" : "服务未报告，按站点预算请求"}</p>
-      <small>按文本粗估，未计入模板、图片、系统提示和检索结果。输入、思考与正文共用总窗口，实际可生成长度以服务分词后的余量为准。</small>
+      <small>按文本粗估，未计入模板、图片、站点默认提示和检索结果。输入、思考与正文共用总窗口，实际可生成长度以服务分词后的余量为准。</small>
       {pct>=80 && <p className="text-amber-300">接近容量上限，可新建对话或切换长上下文模型。</p>}
       {children}
     </div>

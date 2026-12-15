@@ -18,6 +18,9 @@ def main():
                  "SAGE_ROUTER_TRAFFIC_DB", "SAGE_ROUTER_TRAFFIC_SNAPSHOT"):
         if not os.environ.get(name):
             raise SystemExit("Missing " + name)
+    port = int(os.environ.get("WORKSTATION_ROUTER_PORT", "18186"))
+    if port not in (18186, 18196, 18197, 18198):
+        raise SystemExit("Unapproved loopback port")
     os.umask(0o077)
     os.environ.setdefault("SAGE_LLM_REQUEST_TIMEOUT_SECONDS", "-1")
     os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [str(release), os.getenv("PYTHONPATH")]))
@@ -28,7 +31,7 @@ def main():
         deadline = time.monotonic() + 900
         while True:
             try:
-                listener.bind(("127.0.0.1", 18186))
+                listener.bind(("127.0.0.1", port))
                 break
             except OSError as exc:
                 if exc.errno != errno.EADDRINUSE or time.monotonic() >= deadline:

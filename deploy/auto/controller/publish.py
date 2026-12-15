@@ -17,6 +17,7 @@ def main_head():
     check(bool(re.fullmatch("[a-f0-9]{40}",sha)),"invalid GitHub revision")
     return sha
 def probe(port,item,prev=None):
+    if item.get("router"):approved(item["router"])
     log(execgate("python3","-B","/control/probe.py",str(port),json.dumps(item),json.dumps(prev) if prev else "-"))
 def retry(call,n=3,pause=4):
     for attempt in range(n):
@@ -32,6 +33,8 @@ def promote(item,prior,front=3001,drill=False):
         retry(lambda:inspect(public,prior,False))
         check(main_head()==item["sha"],"superseded before cutover")
     check(state()["active"]==prior,"live revision changed")
+    if item.get("router"):approved(item["router"])
+    if prior.get("router"):approved(prior["router"])
     log("staging",item["build"],"previous",prior["build"])
     try:
         update("stage",prior,item)
@@ -88,14 +91,14 @@ def poll():
         for phase in ("fetch","compile","fixture","assets"):
             if phase=="assets":
                 check(state()["active"]==d["active"],"changed during build")
-            job(phase,port,sha,d["active"]["port"])
-        candidate=web(port,sha)
+            row=job(phase,port,sha,d["active"]["port"])
+        candidate=web(port,sha,row)
         retry(lambda:probe(port,candidate,d["active"]))
         if main_head()!=sha:
             retire(port);record(sha,"superseded");return
         record(sha,"validating",build=candidate["build"])
         promote(candidate,d["active"])
-        record(sha,"current",build=candidate["build"])
+        record(sha,"current",build=candidate["build"],router=row,standby=d["active"].get("router"))
     except BaseException as exc:
         live=state()
         if live["active"]==candidate and not live.get("until"):

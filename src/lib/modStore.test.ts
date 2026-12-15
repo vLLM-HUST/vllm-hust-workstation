@@ -84,3 +84,21 @@ it("serializes management work and projects stale tasks as interrupted", async (
   await writeFile(file, JSON.stringify({...task, createdAt: "2020-01-01T00:00:00Z"}));
   expect((await getModCatalog(true)).tasks[0].status).toBe("interrupted");
 });
+
+it("diagnoses missing and unavailable storage privately and never promotes intent",async()=>{
+  vi.stubEnv("WORKSTATION_MOD_DIR","");
+  expect((await getModCatalog(true)).storageIssue).toBe("unconfigured");
+  vi.stubEnv("WORKSTATION_MOD_DIR",path.join(root,"not-created"));
+  expect((await getModCatalog(true)).storageIssue).toBe("unavailable");
+  expect(JSON.stringify(await getModCatalog(false))).not.toContain("storageIssue");
+  vi.stubEnv("WORKSTATION_MOD_DIR",root);
+  expect((await getModCatalog(true)).storageIssue).toBeUndefined();
+  expect((await getModCatalog(true)).catalog.every(row=>row.currentRuntimeState.runtimeEffective===null)).toBe(true);
+});
+
+it("keeps artifact storage separate from runtime state",async()=>{
+  for(const location of [root,path.dirname(root),path.join(root,"runtime")]){
+    vi.stubEnv("WORKSTATION_MOD_RUNTIME_DIR",location);
+    await expect(modRoot()).rejects.toThrow();
+  }
+});

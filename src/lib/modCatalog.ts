@@ -161,5 +161,5 @@ export interface ModState { installed: boolean; enabled: boolean; configured: bo
 export interface ModTask { id: string; modId: string; action: string; status: "queued" | "running" | "succeeded" | "failed" | "interrupted"; createdAt: string; updatedAt: string; logs: string[] }
 export interface ModCatalogPayload {
   catalog: Array<ModCatalogEntry & { currentRuntimeState: ModState; stateError?: string; currentRuntimeCompatibility: import("./modCompatibility").CurrentRuntimeCompatibility }>;
-  administrator: boolean; storageReady: boolean; tasks: ModTask[]; runtime: { status: "unverified"; message: string };
+  administrator: boolean; storageReady: boolean; storageIssue?: "unconfigured" | "unavailable"; tasks: ModTask[]; runtime: { status: "unverified"; message: string };
 }

@@ -8,7 +8,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 FILES = (
-    "controller/backend.py", "controller/jobs.py.in", "controller/publish.py",
+    "controller/pair.py", "controller/backend.py", "controller/jobs.py.in", "controller/publish.py",
     "controller/template.json.in", "controller/workstation-main-9470.service.in",
     "controller/workstation-main-9470.timer", "worker/control/gate.py",
     "worker/tools/assets.py", "worker/tools/compile.sh", "worker/tools/fetch.sh",
@@ -47,6 +47,7 @@ def render(site, destination):
             target = out / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(text.encode())
+        (out/"worker/tools/pair.py").write_bytes((out/"controller/pair.py").read_bytes())
         for folder in ("controller", "worker/control"):
             (out / folder / "probe.py").write_bytes((HERE / "probe.py").read_bytes())
         for port in (3017, 3018, 3019):

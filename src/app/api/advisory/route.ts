@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
     if (endpoint.protocol !== "http:" || endpoint.hostname !== "127.0.0.1" || endpoint.pathname !== "/audit" ||
       endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw new Error("Non-loopback advisory endpoint");
     const result = await fetch(endpoint, {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", redirect: "error", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input), signal: AbortSignal.any([req.signal, AbortSignal.timeout(5000)]), cache: "no-store",
     });
     if (!result.ok) throw new Error("SAGE advisory unavailable");

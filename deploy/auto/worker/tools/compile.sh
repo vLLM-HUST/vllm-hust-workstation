@@ -8,9 +8,7 @@ node -v
 node /work/package/bin/npm-cli.js -v
 echo "test"
 python3 -B deploy/workstation-bridge/prepare.py /src/sage_control_plane/codex_router.py /work/router
-for file in gnd_router.py model_context.py ws_discovery.py; do
-    cmp /work/router/$file /ops/router/$file || { echo 'Dedicated router code changed, incompatible with running gateway';exit 1; }
-done
+python3 -B -c 'import sys;sys.path.insert(0,"/ops");from pair import candidate_pair,Path;candidate_pair(Path("/work"),Path("/ops"),Path("/src/sage_control_plane/codex_router.py"))'
 node node_modules/eslint/bin/eslint.js . --max-warnings=0 >/work/lint.log 2>&1
 node node_modules/vitest/vitest.mjs run --maxWorkers=3 >/work/test.log 2>&1
 echo "types"
