@@ -18,6 +18,9 @@ interface InferenceSidebarProps {
   processSteps: ProcessStep[];
   searchQuery: string;
   searchResults: SearchResult[];
+  selected?: number[];
+  answer?: string;
+  searchNotice?: string;
 }
 
 function statusClass(state: ProcessStep["state"]) {
@@ -41,6 +44,7 @@ export default function InferenceSidebar({
   processSteps,
   searchQuery,
   searchResults,
+  selected = [], answer = "", searchNotice,
 }: InferenceSidebarProps) {
   const hasContent = processSteps.length > 0 || searchResults.length > 0;
   const dialogRef = useDialogFocus<HTMLElement>(open, onToggle);
@@ -112,6 +116,7 @@ export default function InferenceSidebar({
                 </section>
               )}
 
+              {searchNotice && <p role="status" className="text-sm text-white/75">{searchNotice}</p>}
               {searchResults.length > 0 && (
                 <section className="space-y-3">
                   <div className="text-xs font-semibold tracking-widest text-white/55 uppercase">
@@ -131,6 +136,10 @@ export default function InferenceSidebar({
                         <div className="text-sm text-white/85 leading-5">
                           <span className="text-sky-300 mr-2">[{index + 1}]</span>
                           {result.title}
+                          <span className="ml-2 text-xs text-white/65">
+                            {!selected.includes(index + 1) ? "候选，未提供给模型"
+                              : answer.includes("[" + (index + 1) + "]") ? "正文标注引用" : "已提供给模型"}
+                          </span>
                         </div>
                         {result.snippet && (
                           <p className="mt-2 text-xs text-white/50 leading-5 whitespace-pre-wrap break-words">

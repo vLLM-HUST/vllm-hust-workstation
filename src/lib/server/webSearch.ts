@@ -37,6 +37,8 @@ export type WebSearchContext = {
   query: string;
   results: SearchResult[];
   context: string;
+  status?: "success" | "no_match" | "empty" | "failed" | "timeout" | "disabled";
+  selected?: number[];
 };
 
 const SEARCH_ENABLED = process.env.SEARCH_ENABLED !== "false";
@@ -87,7 +89,7 @@ async function fetchTextWithCurl(url: string, acceptHeader: string): Promise<str
   const { stdout } = await execFileAsync(
     "curl",
     [
-      "-L",
+      "-L", "-f",
       "-sS",
       "--max-time",
       String(Math.max(1, Math.ceil(SEARCH_TIMEOUT_MS / 1000))),
@@ -131,19 +133,15 @@ function normalizePlaceName(rawQuery: string): string {
     .replace(/[，。！？?、,.:：；;（）()【】\[\]"'“”‘’]/g, " ")
     .replace(/请问|帮我|帮忙|查一下|查下|查询一下|查询|告诉我|想知道|看下|看一下|实时|最新|当前|现在|此刻/gi, " ")
     .replace(/今天天气怎么样|今天天气如何|天气怎么样|天气如何|天气|气温|温度|体感|湿度|风力|风速|降雨概率|降雨|下雨吗|会下雨吗|会不会下雨|多少度|多少|几度/gi, " ")
-    .replace(/今天|今日|现在|目前|明天|后天|这两天|最近/gi, " ")
+    .replace(/\b(?:(?:what(?:'s| is)|how(?:'s| is))\s+)?(?:the\s+)?(?:weather|temperature)(?:\s+(?:in|for|at))?\b|\b(?:today|now|current)\b/gi, " ")
+    .replace(/今天|今日|现在|目前|明天|后天|这两天|最近|怎么样|如何/gi, " ")
+    .replace(/的\s*$/, "")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-function extractWeatherLocation(query: string): string {
-  const normalized = normalizePlaceName(query);
-  if (normalized) {
-    return normalized;
-  }
-
-  const match = query.match(/([\p{Script=Han}A-Za-z][\p{Script=Han}A-Za-z\s·.-]{0,30})/u);
-  return match?.[1]?.trim() || "";
+export function extractWeatherLocation(query: string): string {
+  return normalizePlaceName(normalizeSearchQuery(query));
 }
 
 function weatherCodeToChinese(code?: number): string {
@@ -173,8 +171,9 @@ async function searchRealtimeWeather(query: string): Promise<SearchResult[]> {
     return [];
   }
 
+  const language = /\p{Script=Han}/u.test(location) ? "zh" : "en";
   const geo = await fetchJsonWithCurlFallback<OpenMeteoGeocodingResponse>(
-    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(location)}&count=1&language=zh&format=json`
+    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(location)}&count=1&language=${language}&format=json`
   );
   const place = geo.results?.[0];
 
@@ -403,7 +402,10 @@ export function normalizeSearchQuery(query: string): string {
   }
 
   const normalized = subject
+    .replace(/[。！？!?.，,；;\s]+$/u, "")
+    .replace(/(?:请)?(?:简要|简短|简单)回答$|(?:please\s+)?(?:answer|reply|respond)\s+in\s+(?:one|a|1)\s+sentence$/i, "")
     .replace(TRAILING_FORMAT_RE, "")
+    .replace(/[。！？!?.，,；;\s]+$/u, "")
     .replace(/[，。！？?、,:：；;（）()【】\[\]"'“”‘’]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -439,6 +441,18 @@ function meaningfulSearchTerms(query: string): string[] {
 }
 
 export function filterRelevantSearchResults(query: string, results: SearchResult[]): SearchResult[] {
+  if (WEATHER_QUERY_RE.test(query)) {
+    const place = extractWeatherLocation(query).toLowerCase().replace(/市$/, "");
+    if (place) {
+      return results.filter(({title, snippet}) => {
+        const text = (title + " " + snippet).toLowerCase();
+        const located = /[a-z]/.test(place)
+          ? (" " + text.replace(/[^a-z]+/g," ") + " ").includes(" " + place.replace(/[^a-z]+/g," ") + " ")
+          : text.includes(place);
+        return located && (WEATHER_QUERY_RE.test(text) || /[-+]?\d+\s*°[cf]/i.test(text));
+      });
+    }
+  }
   const terms = meaningfulSearchTerms(query);
   if (!terms.length) {
     return results;
@@ -459,34 +473,17 @@ export function filterRelevantSearchResults(query: string, results: SearchResult
 }
 
 export async function searchWeb(query: string, maxResults = Math.min(SEARCH_MAX_RESULTS, 10)): Promise<SearchResult[]> {
-  try {
-    const weatherResults = await searchRealtimeWeather(query);
-    if (weatherResults.length) {
-      return weatherResults.slice(0, maxResults);
+  let failure: unknown;
+  for (const provider of [searchRealtimeWeather, searchBingRss, searchBingHtml, searchDuckDuckGo]) {
+    try {
+      const rows = await provider(query, maxResults);
+      if (rows.length) return rows.slice(0, maxResults);
+    } catch (error) {
+      failure = error;
     }
-  } catch {
-    // fall through to generic web providers
   }
-
-  try {
-    const bingResults = await searchBingRss(query, maxResults);
-    if (bingResults.length) {
-      return bingResults;
-    }
-  } catch {
-    // fall through to secondary provider
-  }
-
-  try {
-    const bingHtmlResults = await searchBingHtml(query, maxResults);
-    if (bingHtmlResults.length) {
-      return bingHtmlResults;
-    }
-  } catch {
-    // fall through to secondary provider
-  }
-
-  return searchDuckDuckGo(query, maxResults);
+  if (failure) throw failure;
+  return [];
 }
 
 export function buildSearchContext(results: SearchResult[]): string {
@@ -516,7 +513,7 @@ export async function getWebSearchContext(query: string, forceEnable = true): Pr
   if (!forceEnable || !SEARCH_ENABLED || !trimmedQuery) {
     return {
       enabled: SEARCH_ENABLED,
-      attempted: false,
+      attempted: false, status: "disabled", selected: [],
       mode: getWorkstationSearchMode(),
       query: trimmedQuery,
       results: [],
@@ -527,17 +524,23 @@ export async function getWebSearchContext(query: string, forceEnable = true): Pr
   try {
     const rawResults = await searchWeb(trimmedQuery, Math.min(SEARCH_MAX_RESULTS, 10));
     const results = filterRelevantSearchResults(trimmedQuery, rawResults);
+    const context = buildSearchContext(results);
+    const selected = Array.from(context.matchAll(/^\[(\d+)\] /gm), match => Number(match[1]));
     return {
       enabled: SEARCH_ENABLED,
       attempted: true,
       mode: getWorkstationSearchMode(),
       query: trimmedQuery,
       results,
-      context: buildSearchContext(results),
+      context, selected,
+      status: selected.length ? "success" : rawResults.length ? "no_match" : "empty",
     };
-  } catch {
+  } catch (error) {
+    const timeout = error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name)
+      || (error as {code?:unknown})?.code === 28;
     return {
       enabled: SEARCH_ENABLED,
+      status: timeout ? "timeout" : "failed", selected: [],
       attempted: true,
       mode: getWorkstationSearchMode(),
       query: trimmedQuery,

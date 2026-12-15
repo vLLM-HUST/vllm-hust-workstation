@@ -392,3 +392,22 @@ it.each([
   if (expected) expect(body).toContain('"model":"' + expected + '"');
   else expect(body).not.toContain('"model":');
 });
+
+describe("retrieval outcome contract",()=>{
+ it.each(["timeout","no_match","empty","failed","success"])("publishes %s in JSON and SSE",async status=>{
+  const selected=status==="success"?[1]:[];
+  webSearch.getWebSearchContext.mockResolvedValue({attempted:true,status,selected,results:[],context:"",query:"测试"});
+  vi.stubGlobal("fetch",vi.fn().mockResolvedValueOnce(Response.json({status:"completed",output_text:"ok"}))
+   .mockResolvedValueOnce(new Response('data: [DONE]\n\n',{headers:{"Content-Type":"text/event-stream"}})));
+  expect((await (await POST(request(false,{web_search:true}))).json()).search).toMatchObject({status,selected});
+  const wire=await (await POST(request(true,{web_search:true}))).text();
+  expect(JSON.parse(wire.split("\n")[0].slice(6))).toMatchObject({type:"search_results",status,selected});
+ });
+ it.each(["Sage-A1.5","Intern-S2-Preview","qwen4-35b-a3b","DeepSeek-V4.1-Flash-1017-W8A8"])("never searches an old turn on %s",async model=>{
+  webSearch.getWebSearchContext.mockClear();
+  vi.stubGlobal("fetch",vi.fn().mockImplementation(()=>Response.json({status:"completed",output_text:"ok"})));
+  await POST(request(false,{model,web_search:false}));
+  await POST(request(false,{model,web_search:true,messages:[{role:"user",content:"private"},{role:"assistant",content:"answer"}]}));
+  expect(webSearch.getWebSearchContext).not.toHaveBeenCalled();
+ });
+});
