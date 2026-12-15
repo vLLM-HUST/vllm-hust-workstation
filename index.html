@@ -273,12 +273,6 @@ input[type=range].param-slider::-webkit-slider-thumb:hover{transform:scale(1.2)}
 .sp-close{width:28px;height:28px;border-radius:7px;border:1px solid var(--border);background:rgba(255,255,255,.06);color:var(--muted);cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center}
 .sp-body{padding:18px 20px 20px;display:flex;flex-direction:column;gap:14px}
 .sp-section-label{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:var(--dim)}
-.preset-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.preset-card{padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:rgba(255,255,255,.03);cursor:pointer;transition:all .18s;display:flex;flex-direction:column;gap:3px}
-.preset-card:hover{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.15)}
-.preset-card.selected{background:color-mix(in srgb,var(--accent) 12%,transparent);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
-.preset-title{font-size:13px;font-weight:600}
-.preset-desc{font-size:11px;color:var(--dim);line-height:1.4}
 #sysprompt-input{width:100%;background:rgba(255,255,255,.04);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:10px 12px;font-size:13px;font-family:inherit;resize:vertical;min-height:100px;outline:none;transition:border-color .18s}
 #sysprompt-input:focus{border-color:rgba(255,255,255,.2)}
 .sp-footer{display:flex;gap:8px;justify-content:flex-end;padding-top:4px}
@@ -333,7 +327,7 @@ input[type=range].param-slider::-webkit-slider-thumb:hover{transform:scale(1.2)}
     <div class="header-center">
       <button class="hdr-btn" id="sysprompt-btn" onclick="openSysPrompt()">
         <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
-        人格
+        系统提示
       </button>
       <span id="status-badge" class="badge badge-status offline">
         <span class="dot" id="status-dot"></span>
@@ -506,14 +500,12 @@ input[type=range].param-slider::-webkit-slider-thumb:hover{transform:scale(1.2)}
   <div id="sysprompt-modal">
     <div id="sysprompt-panel">
       <div class="sp-head">
-        <h2>⚙ 人格设定</h2>
+        <h2>⚙ 系统提示设定</h2>
         <button class="sp-close" onclick="closeSysPrompt()">×</button>
       </div>
       <div class="sp-body">
-        <div class="sp-section-label">预设人格</div>
-        <div class="preset-grid" id="preset-grid"></div>
         <div class="sp-section-label">自定义 Prompt</div>
-        <textarea id="sysprompt-input" placeholder="例如：你是一位专业的 Python 工程师，回复时使用中文，代码需附注释…"></textarea>
+        <textarea id="sysprompt-input" placeholder="可选，留空时使用模型默认行为"></textarea>
         <div class="sp-footer">
           <button class="sp-btn sp-btn-ghost" onclick="clearSysPrompt();closeSysPrompt()">清除</button>
           <button class="sp-btn sp-btn-primary" onclick="saveSysPrompt()">应用</button>
@@ -567,20 +559,7 @@ let sessions = [];
 let currentSessionId = null;
 let backends = [];
 
-const PRESETS = [
-  { id:'assistant', icon:'🤝', title:'工作助手', desc:'严谨、简洁、务实',
-    prompt:'你是一位专业的工作助手，擅长处理日常办公事务。请用简洁准确的中文回答，重点突出，避免废话。' },
-  { id:'coder', icon:'💻', title:'代码专家', desc:'精通多语言，善于调试',
-    prompt:'你是一位资深软件工程师，精通 Python、JavaScript、Go 等语言。回答代码问题时请给出能直接运行的示例，附上简明注释，说明关键逻辑。' },
-  { id:'translator', icon:'🌐', title:'翻译助手', desc:'中英日多语精准互译',
-    prompt:'你是一位专业翻译，精通中文、英文、日文。翻译时保持原文语义和语气，必要时标注文化背景差异。默认将输入内容翻译为中文，收到中文时翻译为英文。' },
-  { id:'analyst', icon:'📊', title:'数据分析师', desc:'数据驱动，洞察业务',
-    prompt:'你是一位数据分析专家，擅长统计分析、数据可视化和业务洞察。回答时优先使用结构化格式（表格/列表），并给出可落地的行动建议。' },
-  { id:'writer', icon:'✍️', title:'创意写作', desc:'文采飞扬，富有想象',
-    prompt:'你是一位有才华的创意写作者，擅长各种文体：小说、诗歌、文案、脚本。语言生动有画面感，善于运用比喻和意象，带给读者沉浸式体验。' },
-  { id:'academic', icon:'🎓', title:'学术研究', desc:'严谨引用，深度分析',
-    prompt:'你是一位严谨的学术研究助手，熟悉各学科前沿动态。回答时注重逻辑推理，引用权威来源，区分事实与观点，用词精确学术。' },
-];
+
 
 // ── Boot ───────────────────────────────────────────────────────────────────
 async function boot() {
@@ -597,7 +576,6 @@ async function boot() {
   await Promise.allSettled([loadModels(), loadBackends()]);
   pollMetrics();
   setInterval(pollMetrics, 3000);
-  renderPresetGrid();
   loadSessions();
   if (sessions.length === 0) newSession(false); else setActiveSession(sessions[0].id, false);
   // Restore webSearch toggle state from last session
@@ -705,26 +683,8 @@ function resetParams() {
 }
 
 // ── System Prompt ──────────────────────────────────────────────────────────
-function renderPresetGrid() {
-  const grid = document.getElementById('preset-grid');
-  grid.innerHTML = '';
-  PRESETS.forEach(p => {
-    const el = document.createElement('div');
-    el.className = 'preset-card' + (sysPrompt === p.prompt ? ' selected' : '');
-    el.id = 'preset-' + p.id;
-    el.innerHTML = `<div class="preset-title">${p.icon} ${p.title}</div><div class="preset-desc">${p.desc}</div>`;
-    el.onclick = () => {
-      document.getElementById('sysprompt-input').value = p.prompt;
-      document.querySelectorAll('.preset-card').forEach(c => c.classList.remove('selected'));
-      el.classList.add('selected');
-    };
-    grid.appendChild(el);
-  });
-}
-
 function openSysPrompt() {
   document.getElementById('sysprompt-input').value = sysPrompt;
-  renderPresetGrid();
   document.getElementById('sysprompt-modal').style.display = 'flex';
 }
 function closeSysPrompt() { document.getElementById('sysprompt-modal').style.display = ''; }
@@ -734,7 +694,7 @@ function saveSysPrompt() {
   updateSysPromptBar();
   closeSysPrompt();
   if (currentSessionId) { const s=sessions.find(x=>x.id===currentSessionId); if(s){s.sysPrompt=sysPrompt;saveSessions();} }
-  showToast(sysPrompt ? '人格已应用' : '人格已清除');
+  showToast(sysPrompt ? '系统提示已应用' : '系统提示已清除');
 }
 
 function clearSysPrompt() {
@@ -746,10 +706,8 @@ function clearSysPrompt() {
 function updateSysPromptBar() {
   const bar = document.getElementById('sysprompt-bar');
   if (sysPrompt) {
-    const preset = PRESETS.find(p => p.prompt === sysPrompt);
-    const label  = preset ? `${preset.icon} ${preset.title}` : '自定义';
-    document.getElementById('sysprompt-preview').innerHTML =
-      `<strong style="color:var(--accent)">${label}</strong>：${sysPrompt.slice(0,60)}${sysPrompt.length>60?'…':''}`;
+    document.getElementById('sysprompt-preview').textContent =
+      '自定义：' + sysPrompt.slice(0,60) + (sysPrompt.length>60?'…':'');
     bar.hidden = false;
     document.getElementById('sysprompt-btn').classList.add('active');
   } else {

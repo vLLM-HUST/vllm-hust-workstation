@@ -5,11 +5,13 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { ExternalLink, Puzzle } from "lucide-react";
 import { MOD_CATALOG_SOURCE, type ModAction, type ModCatalogPayload } from "@/lib/modCatalog";
 import { useDialogFocus } from "./useDialogFocus";
+import { instanceEligibility } from "@/lib/modCompatibility";
+import type { ModRuntimePayload } from "@/lib/modRuntimeTypes";
 import ModRuntimePanel from "./ModRuntimePanel";
 
 const labels: Record<string, string> = { install: "安装", configure: "保存配置", enable: "启用意图", disable: "停用意图", uninstall: "卸载", queued: "排队中", running: "执行中", succeeded: "已完成", failed: "失败", interrupted: "已中断" };
 const filterOptions = [
-  ["all", "全部 Mod"], ["available", "可准备"], ["preview", "预览"], ["applicable", "当前部署适用"],
+  ["all", "全部 Mod"], ["available", "可准备"], ["preview", "预览"], ["applicable", "当前实例配置匹配"],
   ["capacity", "容量优先"], ["latency", "延迟优先"], ["throughput", "吞吐优先"], ["observability", "观测类"],
 ] as const;
 const categoryLabels: Record<string, string> = { capacity: "容量", latency: "延迟", throughput: "吞吐", observability: "观测" };
@@ -18,6 +20,8 @@ const statusColor = (status: string) => status === "available" || status === "ap
     ? "text-amber-300" : "app-text-secondary";
 export default function ModCenter() {
   const [payload, setPayload] = useState<ModCatalogPayload | null>(null);
+  const [runtime, setRuntime] = useState<ModRuntimePayload | null>(null);
+  const [refreshId, setRefreshId] = useState(0);
   const [token, setToken] = useState("");
   const [password, setPassword] = useState("");
   const [loginOpen, setLoginOpen] = useState(false);
@@ -91,7 +95,7 @@ export default function ModCenter() {
     if (filter === "available") return mod.availability.status === "available";
     if (filter === "qualified-unpublished") return mod.availability.status === "qualified-unpublished";
     if (filter === "preview") return mod.availability.status === "preview";
-    if (filter === "applicable") return mod.applicability.currentModelApplicable === true;
+    if (filter === "applicable") return instanceEligibility(runtime, mod.id) === "compatible";
     return mod.categories.includes(filter as "capacity" | "latency" | "throughput" | "observability");
   }) || [];
   const confirmedMod = confirmation ? payload?.catalog.find(mod => mod.id === confirmation.id) : undefined;
@@ -115,11 +119,11 @@ export default function ModCenter() {
       </form>}
       {error && <div role="alert" className="rounded-xl border p-4 text-sm" style={{ color: "var(--danger)", borderColor: "var(--danger)" }}>{error}</div>}
       {payload && !payload.storageReady && <p className="app-text-secondary text-sm">Mod 安装存储未就绪，目前只能浏览目录。</p>}
-      <ModRuntimePanel token={token} onAuthorizationExpired={expireAuthorization} onLibraryChanged={refreshLibrary} />
+      <ModRuntimePanel token={token} onSnapshot={setRuntime} refreshId={refreshId} onAuthorizationExpired={expireAuthorization} onLibraryChanged={refreshLibrary} />
       <div className="flex flex-wrap items-center gap-3">
         <label className="min-w-0 flex-1"><span className="sr-only">搜索 Mod</span><input type="search" placeholder="搜索 Mod 或能力…" value={query} onChange={event => setQuery(event.target.value)} className="app-control w-full rounded-xl border px-4 py-2.5 text-sm" /></label>
         <label><span className="sr-only">筛选 Mod</span><select value={filter} onChange={event => setFilter(event.target.value)} className="app-control rounded-xl border px-3 py-2.5 text-sm">{filterOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <button type="button" onClick={() => { setError(""); void load(token); }} disabled={loading || pending} className="app-control rounded-xl border px-3 py-2.5 text-sm">刷新</button>
+        <button type="button" onClick={() => { setError(""); setRefreshId(value => value + 1); void load(token); }} disabled={loading || pending} className="app-control rounded-xl border px-3 py-2.5 text-sm">刷新</button>
       </div>
       {loading && !payload && <p role="status" className="app-text-muted">正在加载 Mod…</p>}
       {payload && visible.length === 0 && <p className="app-surface rounded-xl p-8 text-center app-text-muted">没有符合条件的 Mod。</p>}
@@ -130,17 +134,21 @@ export default function ModCenter() {
           <div className="mt-4 flex flex-wrap gap-2 text-xs">{mod.categories.map(category => <span key={category} className="app-surface-muted rounded-md px-2.5 py-1.5">{categoryLabels[category]}</span>)}</div>
           <dl className="mt-5 grid min-w-0 gap-x-4 gap-y-3 text-xs leading-5 [overflow-wrap:anywhere] sm:grid-cols-2">
             <div><dt className="app-text-muted">可用性</dt><dd className={`mt-1 font-medium ${statusColor(mod.availability.status)}`}>{mod.availability.label}</dd><dd className="app-text-muted mt-1">{mod.availability.reason}</dd></div>
-            <div><dt className="app-text-muted">当前模型适用性</dt><dd className={`mt-1 font-medium ${statusColor(mod.applicability.status)}`}>{mod.applicability.label}</dd><dd className="app-text-muted mt-1">{mod.applicability.scope}</dd></div>
+            <div><dt className="app-text-muted">适用条件</dt><dd className={`mt-1 font-medium ${statusColor(mod.applicability.status)}`}>{mod.applicability.label}</dd><dd className="app-text-muted mt-1">{mod.applicability.scope}</dd></div>
             <div><dt className="app-text-muted">功能资格</dt><dd className={`mt-1 font-medium ${statusColor(mod.functionalQualification.status)}`}>{mod.functionalQualification.label}</dd><dd className="app-text-muted mt-1">{mod.functionalQualification.scope}</dd></div>
             <div><dt className="app-text-muted">效果资格</dt><dd className={`mt-1 font-medium ${statusColor(mod.effectiveness.status)}`}>{mod.effectiveness.label}</dd><dd className="app-text-muted mt-1">{mod.effectiveness.detail}</dd></div>
             <div><dt className="app-text-muted">推荐等级</dt><dd className={`mt-1 font-medium ${statusColor(mod.recommendation.status)}`}>{mod.recommendation.label}</dd><dd className="app-text-muted mt-1">{mod.recommendation.reason}</dd></div>
-            <div><dt className="app-text-muted">当前实例状态</dt><dd className="mt-1 font-medium">{mod.currentRuntimeState.runtimeEffective === true ? "运行已生效" : mod.currentRuntimeState.installed ? mod.currentRuntimeState.configured ? mod.currentRuntimeState.enabled ? "启用意图已保存，未见证生效" : "已配置，未启用" : "制品已准备，未配置" : "未准备"}</dd><dd className="app-text-muted mt-1">当前运行兼容性：{mod.currentRuntimeCompatibility.label}。只有 worker 见证才算生效。</dd></div>
+            <div><dt className="app-text-muted">当前实例配置</dt>
+              <dd className="mt-1 font-medium">{{ compatible: "匹配已验证配置", incompatible: "配置不兼容",
+                "not-applicable": "不适用", unknown: "未核验" }[instanceEligibility(runtime, mod.id)]}</dd>
+            </div>
+            <div><dt className="app-text-muted">当前实例状态</dt><dd className="mt-1 font-medium">{mod.currentRuntimeState.runtimeEffective === true ? "运行已生效" : mod.currentRuntimeState.installed ? mod.currentRuntimeState.configured ? mod.currentRuntimeState.enabled ? "已保存启用设置，运行状态待核验" : "已配置，未启用" : "制品已准备，未配置" : "未准备"}</dd><dd className="app-text-muted mt-1">运行兼容性：{mod.currentRuntimeCompatibility.label}</dd></div>
           </dl>
           <details className="mt-4 text-xs leading-5"><summary className="app-text-secondary cursor-pointer py-2">适合场景与来源锁</summary><div className="mt-2 space-y-2 app-text-muted [overflow-wrap:anywhere]"><p>{mod.scenarios.join("；")}</p><p>Manager manifest：{mod.managerManifest.status === "present" ? mod.managerManifest.path : "缺失，不能执行"}</p><p>目录来源：{mod.source.defaultBranch}@{mod.source.sourceSha.slice(0, 12)}</p>{mod.deployment && <p>资格制品：{mod.deployment.sourceSha.slice(0, 12)}</p>}{mod.functionalQualification.evidence && <p><a href={mod.functionalQualification.evidence} target="_blank" rel="noreferrer" className="underline underline-offset-4">查看固定功能验收证据</a></p>}</div></details>
           {mod.deployment && <a href={`${mod.source.repository}/commit/${mod.deployment.sourceSha}`} target="_blank" rel="noreferrer" className="app-text-muted mt-3 text-xs underline underline-offset-4">固定资格源码 {mod.deployment.sourceSha.slice(0, 12)}</a>}
           {mod.availability.status === "preview" && <p className="app-text-muted mt-auto pt-5 text-xs leading-5">目录预览；功能、资源、失败恢复与回滚门禁通过前不开放操作。</p>}
           {mod.availability.status === "qualified-unpublished" && <p className="app-text-muted mt-auto pt-5 text-xs leading-5">功能资格已有固定证据，但集成尚未发布，当前不可准备或应用。</p>}
-          {mod.kind === "external" && <p className="app-text-muted mt-auto pt-5 text-xs leading-5">{mod.actions.externalHealth ? "仅开放连接配置与健康检查。" : "连接配置与健康检查尚未接入；不会伪造连接成功。"}</p>}
+          {mod.kind === "external" && <p className="app-text-muted mt-auto pt-5 text-xs leading-5">{mod.actions.externalHealth ? "仅开放连接配置与健康检查。" : "暂不支持连接检测。"}</p>}
           {administrator && mod.stateError && <p role="alert" className="mt-3 text-sm" style={{ color: "var(--danger)" }}>{mod.stateError}</p>}
           {administrator && mod.actions.prepare && mod.sha && <details className="mt-auto pt-5"><summary className="app-text-secondary cursor-pointer py-2 text-sm">制品与配置</summary><div className="pt-3">
             {mod.currentRuntimeState.installed && mod.actions.configure && <details className="mb-4 text-sm"><summary className="cursor-pointer app-text-secondary py-2">配置 · {mod.currentRuntimeState.configured ? "已保存" : "未配置"}</summary>
@@ -150,7 +158,7 @@ export default function ModCenter() {
             </details>}
             <div className="flex flex-wrap gap-2 text-sm">
               {!mod.currentRuntimeState.installed ? <button type="button" disabled={!payload?.storageReady || busy || pending || Boolean(mod.stateError)} className="app-control rounded-lg border px-3 py-2" onClick={() => setConfirmation({id: mod.id, action: "install"})}>{mod.effectiveness.status === "not-beneficial-in-tested-cell" ? "仍然准备" : "准备到 Mod 库"}</button> : <>
-                <button type="button" disabled={busy || pending || (!mod.currentRuntimeState.enabled && (!mod.currentRuntimeState.configured || mod.applicability.status === "not-applicable"))} title={!mod.currentRuntimeState.enabled && mod.applicability.status === "not-applicable" ? "当前模型不适用，请先选择已验收模型" : undefined} className="app-control rounded-lg border px-3 py-2" onClick={() => setConfirmation({id: mod.id, action: mod.currentRuntimeState.enabled ? "disable" : "enable"})}>{mod.currentRuntimeState.enabled ? "停用意图" : "启用意图"}</button>
+                <button type="button" disabled={busy || pending || (!mod.currentRuntimeState.enabled && (!mod.currentRuntimeState.configured || mod.applicability.status === "not-applicable"))} title={!mod.currentRuntimeState.enabled && mod.applicability.status === "not-applicable" ? "请先选择已验收配置" : undefined} className="app-control rounded-lg border px-3 py-2" onClick={() => setConfirmation({id: mod.id, action: mod.currentRuntimeState.enabled ? "disable" : "enable"})}>{mod.currentRuntimeState.enabled ? "停用意图" : "启用意图"}</button>
                 <button type="button" disabled={busy || pending || mod.currentRuntimeState.enabled} className="app-control rounded-lg border px-3 py-2" onClick={() => setConfirmation({id: mod.id, action: "uninstall"})}>卸载</button>
               </>}
             </div>

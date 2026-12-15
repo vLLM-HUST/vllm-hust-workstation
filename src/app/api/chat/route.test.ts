@@ -273,7 +273,7 @@ describe("chat search context injection", () => {
       expect(webSearch.getWebSearchContext).toHaveBeenCalledWith("测试", true);
       const payload = JSON.parse(upstream.mock.calls[0][1].body);
       expect(payload.context_memo).toBeUndefined();
-      expect(payload.input[0].content).toMatch(/private.*fixture.*测试/s);
+      expect(payload.input[0].content).toMatch(/private[\s\S]*fixture[\s\S]*测试/);
     });
 
   it("leaves plain chats unchanged and respects explicit system messages", async () => {
