@@ -73,3 +73,31 @@ class WebPair(unittest.TestCase):
         (ops/"router-bindings.json").write_text(json.dumps([self.row,row]))
         self.assertEqual(candidate(self.dir,ops,self.src),row)
         self.assertEqual((ops/"router/ws_discovery.py").read_text(),"a")
+
+    def test_busy_slot_cannot_be_removed_and_retry_checks_again(self):
+        import sys
+        from types import ModuleType
+        from unittest.mock import Mock, patch
+        backend=HERE/"controller/backend.py"
+        fake=ModuleType("jobs")
+        pair=ModuleType("pair")
+        pair.check_live=pair.select=Mock()
+        with patch.dict(sys.modules, {"jobs":fake,"pair":pair}):
+            api=runpy.run_path(str(backend))
+        retire=api["retire"]
+        def check(condition,message):
+            if not condition:raise RuntimeError(message)
+        def get(*args,**kw):
+            if args[:2]==("get","deploy"):return json.dumps({"metadata":{"labels":{"ok":1}}})
+            return ""
+        k=Mock(side_effect=get)
+        guard=Mock(side_effect=[RuntimeError("busy"),""])
+        retire.__globals__.update(slots=(3017,3018,3019),json=json,check=check,k=k,execgate=guard,
+             labels=lambda name:{"ok":1},state=lambda:dict(active=dict(port=3017),previous=dict(port=3018)))
+        for slot in (3017,3018,3019):
+            with self.assertRaises(RuntimeError):
+                retire(slot)
+        self.assertFalse(any(call.args[0]=="delete" for call in k.call_args_list))
+        retire(3019)
+        self.assertEqual(guard.call_count,2)
+        self.assertEqual([call.args[2] for call in k.call_args_list if call.args[0]=="delete"],["ws-auto-web-3019"])

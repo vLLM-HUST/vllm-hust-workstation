@@ -62,6 +62,17 @@ export function useChatSession(streaming:boolean) {
       return {...c,messages,updated:Date.now()};
     });
   },[]);
+  const settleAdvisory=useCallback((conversation:string,id:string,question:string,answer:string,result:Message["advisory"])=>{
+    const update=(c:Conversation)=>{
+      if(c.id!==conversation) return c;
+      const index=c.messages.findIndex(m=>m.id===id && m.role==="assistant" && m.content===answer);
+      if(index<1 || c.messages[index].advisory?.status!=="pending" ||
+          c.messages.slice(0,index).findLast(m=>m.role==="user")?.content!==question) return c;
+      return {...c,messages:c.messages.map((m,i)=>i===index?{...m,advisory:result}:m)};
+    };
+    setActive(update);
+    setArchive(rows=>rows.map(update));
+  },[]);
   function open(next:Conversation,discard=false) {
     if(streaming || !ready || next.id===active.id) return;
     const keep=!discard && (active.messages.length>0 || !!active.draft.trim());
@@ -94,7 +105,7 @@ export function useChatSession(streaming:boolean) {
   }
   const list=(active.messages.length || active.draft.trim())?[active,...archive]:archive;
   return {
-    active,list,ready,open,remove,rename,notice,messages:active.messages,setMessages,
+    active,list,ready,open,remove,rename,notice,settleAdvisory,messages:active.messages,setMessages,
     instruction:instructions.get(active.id) ?? "",setInstruction,
     setDraft:(draft:string)=>setActive(c=>({...c,draft,updated:Date.now()})),
     setModel:useCallback((model:string)=>setActive(c=>({...c,model})),[]),

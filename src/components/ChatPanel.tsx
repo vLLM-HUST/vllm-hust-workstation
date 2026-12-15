@@ -284,6 +284,7 @@ export default function ChatPanel({
   const [fileError,setFileError]=useState("");
   const fileInput=useRef<HTMLInputElement>(null);
   const vision=profile.vision && (!other || !!picker?.profiles[other]?.vision);
+  const blockedInstruction = Boolean(instruction && (profile.system === false || (other && picker?.profiles[other]?.system === false)));
   const incompatible = includesImages([...selectedPath(messages),{files}]) && !vision;
   const [importError, setImportError] = useState("");
   const importRef = useRef<HTMLInputElement>(null);
@@ -291,13 +292,13 @@ export default function ChatPanel({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const handleSend = useCallback(() => {
-    const text = input.trim() || (files.length ? "请分析所附文件。" : "");
-    if (!text || incompatible || reading || waiting || loading || !model.trim() || !online) return;
+    const text = input.trim() ? input : (files.length ? "请分析所附文件。" : "");
+    if (!text || blockedInstruction || incompatible || reading || waiting || loading || !model.trim() || !online) return;
     setInput("");
     if (textareaRef.current) textareaRef.current.style.height = "auto";
     onSend(text,files.length?files:undefined);
     setFiles([]); setFileError("");
-  }, [input, incompatible, reading, files, waiting, loading, onSend, model, online, setInput]);
+  }, [input, blockedInstruction, incompatible, reading, files, waiting, loading, onSend, model, online, setInput]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
@@ -355,6 +356,7 @@ export default function ChatPanel({
           : !other && !loading && lastModel && model && lastModel!==model ?
             <p className="desk-hint" role="status">下一条由 {modelDisplayName(model)} 回答，沿用当前对话。</p>
           : other && <p className="desk-hint">同题对比 · 仅发送相同的对话内容，暂停联网搜索。两路按各自服务限制生成。</p>}
+        {blockedInstruction && <p role="alert" className="desk-hint">所选模型不支持系统指令，请清除指令或切换模型。草稿和附件已保留。</p>}
         {(fileError || incompatible) && <p role="alert" className="desk-hint">{incompatible?"当前会话有图片，请切换到支持图片的模型或新建对话。":fileError}</p>}
         <div className="workspace-composer">
           {!!files.length && <div className="desk-files">{files.map((file,i)=><button key={i}
@@ -446,7 +448,7 @@ export default function ChatPanel({
             <button
               onClick={loading ? onStop : handleSend}
               aria-label={loading ? "停止生成" : "发送消息"}
-              disabled={!loading && (waiting || reading || incompatible || (!files.length && !input.trim()) || serviceStatus !== "online" || !model.trim())}
+              disabled={!loading && (waiting || reading || blockedInstruction || incompatible || (!files.length && !input.trim()) || serviceStatus !== "online" || !model.trim())}
               className="ws-send"
               title={loading ? "停止生成" : online ? "发送消息" : "连接推理服务后即可发送"}
             >

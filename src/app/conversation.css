@@ -29,8 +29,6 @@
 .ws-actions .ws-send {margin-left:0}
 .desk-by {display:block;font-size:12px;color:var(--ws-mint);margin-bottom:5px}
 .ws-rail .ws-stats {width:100%}
-.desk-check[data-math=false] {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
-.desk-check[data-math=false]:focus-visible {position:static;width:auto;height:auto;clip-path:none}
 @media(max-width:760px){
   .desk-bar {padding:8px 10px 0;gap:3px}
   .desk-bar summary {font-size:13px}
