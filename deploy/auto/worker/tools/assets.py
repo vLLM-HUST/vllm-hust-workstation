@@ -24,3 +24,11 @@ for name in names:
 meta["legacy_static"]=added
 (root/"BUILD_SOURCE.json").write_text(json.dumps(meta,indent=2)+"\n")
 print("legacy assets",len(added))
+
+# Recheck after the untrusted build has exited. This job runs trusted operator
+# code only, with the routing baseline and upstream mounted read-only.
+from pair import candidate_pair
+row=candidate_pair(Path("/candidate"), Path("/ops"), Path("/src/sage_control_plane/codex_router.py"))
+if row and row["artifacts"] != meta["router_sha256"]:
+    raise ValueError("changed router after packaging")
+print("PAIR "+json.dumps(row,sort_keys=True))

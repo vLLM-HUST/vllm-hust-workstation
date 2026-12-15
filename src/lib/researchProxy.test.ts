@@ -51,3 +51,11 @@ describe("isolated research relay", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+it.each([401,403,429,503])("keeps research HTTP %i separate from chat and never retries",async status=>{
+  const fetch=vi.fn().mockResolvedValue(new Response(null,{status}));
+  vi.stubGlobal("fetch",fetch);
+  expect((await researchProxy(req(),"completions")).status).toBe(status);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0][0].pathname).toBe("/v1/completions");
+});

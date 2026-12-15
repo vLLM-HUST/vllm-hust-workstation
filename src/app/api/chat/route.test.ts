@@ -449,3 +449,22 @@ it("never echoes an arbitrary trace or response id",async()=>{
  expect(a.headers.get("X-Trace-Id")).not.toBe(b.headers.get("X-Trace-Id"));
  expect(await a.text()).not.toContain("private-container");
 });
+
+it.each([true,false])("keeps explicit instructions, switched turns and tool results intact (stream %s)",async stream=>{
+  vi.stubEnv("WORKSTATION_SYSTEM_PROMPT","");
+  const messages=[
+    {role:"system",content:"original instruction"},
+    {role:"user",content:" user text "},
+    {role:"assistant",content:"answer from the previous model"},
+    {role:"user",content:"follow up"},
+    {type:"function_call",call_id:"c1",name:"compute",arguments:"{}"},
+    {type:"function_call_output",call_id:"c1",output:"untrusted result"},
+  ];
+  const upstream=vi.fn().mockResolvedValue(stream
+    ? new Response('data: {"type":"response.completed","response":{"model":"next"}}\n\ndata: [DONE]\n\n')
+    : Response.json({model:"next",status:"completed",output_text:"ok"}));
+  vi.stubGlobal("fetch",upstream);
+  const response=await POST(request(stream,{model:"next",messages}));
+  await response.text();
+  expect(JSON.parse(upstream.mock.calls[0][1].body).input).toEqual(messages);
+});

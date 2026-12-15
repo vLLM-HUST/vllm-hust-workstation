@@ -808,7 +808,9 @@ export async function getEvoScientistIntegrationStatus(preferredModel?: string):
       apiKey: getServerApiKey(),
     });
     backendReachable = capabilities.length > 0;
-    resolvedModel = selectModelCapability([configuredModel], capabilities)?.id ?? configuredModel;
+    const pinned = preferredModel?.trim() || process.env.WORKSTATION_EVOSCI_MODEL?.trim();
+    resolvedModel = pinned ? capabilities.find(item => item.id === pinned)?.id ?? null
+      : selectModelCapability([configuredModel], capabilities)?.id ?? null;
   } catch {
     resolvedModel = null;
     backendReachable = false;
@@ -832,6 +834,8 @@ export async function getEvoScientistIntegrationStatus(preferredModel?: string):
     searchEnabled: isWorkstationSearchEnabled(),
     searchMode: getWorkstationSearchMode(),
     backendReachable,
-    ready: backendReachable && bridgeReady,
+    unavailableReason: !pythonBin ? "python" : commandMode === "unavailable" ? "command"
+      : !bridgeReady ? "imports" : !backendReachable ? "backend" : !resolvedModel ? "model" : undefined,
+    ready: backendReachable && bridgeReady && Boolean(resolvedModel),
   };
 }

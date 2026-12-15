@@ -6,6 +6,7 @@ export interface ChatProfile {
   output?: number;
   thinking?: boolean;
   vision?: boolean;
+  system?: boolean;
   description?: string;
 }
 
@@ -26,6 +27,7 @@ export function discoverProfile(item: Record<string, unknown>): ChatProfile {
     context: smallest(item.context_tokens, item.max_model_len, item.max_context_length, item.context_length),
     output: positive(item.max_output_tokens),
     thinking: typeof item.supports_thinking === "boolean" ? item.supports_thinking : undefined,
+    system: typeof item.supports_system === "boolean" ? item.supports_system : undefined,
     vision: typeof item.supports_vision === "boolean" ? item.supports_vision : undefined,
   };
 }
@@ -49,6 +51,7 @@ export function profilesFor(ids: string[], upstream: Profiles = {}, config = "",
     const output = declared ? smallest(declared, budget, context) : undefined;
     return [id, {
       context, output,
+      system: live?.system === false || profile?.system === false ? false : undefined,
       thinking: typeof profile?.thinking === "boolean" ? profile.thinking : live?.thinking ?? !compact,
       vision: typeof profile?.vision === "boolean" ? profile.vision : live?.vision === true,
       description: typeof profile?.description === "string" ? profile.description.slice(0,100) : undefined,

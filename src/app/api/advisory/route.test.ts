@@ -26,3 +26,11 @@ it("rejects oversized advisory inputs without forwarding a truncated answer",asy
   expect((await POST(request({question:"q",answer:"x".repeat(2_000_001)}))).status).toBe(413);
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it("refuses redirects before sending the selected answer to another destination",async()=>{
+  const fetch=vi.fn().mockResolvedValue(new Response(null,{status:307,headers:{Location:"https://example.invalid"}}));
+  vi.stubGlobal("fetch",fetch);
+  expect((await POST(request({question:"q",answer:"a"}))).status).toBe(503);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0][1].redirect).toBe("error");
+});

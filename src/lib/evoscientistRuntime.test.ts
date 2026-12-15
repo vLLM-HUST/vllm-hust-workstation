@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  findExecutableInPath,
   createEvoScientistConfigRoot,
   probeEvoScientistRuntime,
   removeEvoScientistConfigRoot,
@@ -77,4 +78,15 @@ describe("EvoScientist runtime selection", () => {
     expect(config).toContain("context_window_tokens: 32768");
     removeEvoScientistConfigRoot(configRoot);
   });
+});
+
+it("does not mistake a directory for a launcher", () => {
+  expect(findExecutableInPath(tempDir().replaceAll("\\", "/"))).toBeNull();
+});
+
+it.skipIf(process.platform === "win32")("does not pass site credentials to the import probe",async()=>{
+  const workdir=tempDir(), python=join(workdir,"probe");
+  process.env.WORKSTATION_ADMIN_TOKEN="test-only";
+  executable(python,'#!/bin/sh\n[ -z "$WORKSTATION_ADMIN_TOKEN" ] && [ "$PYTHONDONTWRITEBYTECODE" = 1 ]\n');
+  expect(await probeEvoScientistRuntime(python,workdir)).toBe(true);
 });

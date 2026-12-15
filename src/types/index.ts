@@ -248,6 +248,7 @@ export interface EvoScientistIntegrationStatus {
   resolvedModel: string | null;
   workdir: string;
   pythonBin: string | null;
+  unavailableReason?: "python" | "command" | "imports" | "backend" | "model";
   commandMode: "binary" | "python-module" | "unavailable";
   searchEnabled: boolean;
   searchMode: "disabled" | "workstation-context";

@@ -75,8 +75,19 @@ export function useChatSession(streaming:boolean) {
     else setArchive(old=>old.map(row=>row.id===c.id?item:row));
     persist(item);
   }
+  // Never read privileged instructions from stored or imported conversations.
+  const [instructions, setInstructions] = useState(new Map<string,string>());
+  function setInstruction(value:string, id=active.id) {
+    setInstructions(previous=>{
+      const next=new Map(previous);
+      if (value.trim()) next.set(id,value);
+      else next.delete(id);
+      return next;
+    });
+  }
   function remove(c:Conversation) {
     if(streaming) return;
+    setInstruction("",c.id);
     if(c.id===active.id) open(makeConversation(),true);
     else setArchive(old=>old.filter(row=>row.id!==c.id));
     persist(c,false,true);
@@ -84,6 +95,7 @@ export function useChatSession(streaming:boolean) {
   const list=(active.messages.length || active.draft.trim())?[active,...archive]:archive;
   return {
     active,list,ready,open,remove,rename,notice,messages:active.messages,setMessages,
+    instruction:instructions.get(active.id) ?? "",setInstruction,
     setDraft:(draft:string)=>setActive(c=>({...c,draft,updated:Date.now()})),
     setModel:useCallback((model:string)=>setActive(c=>({...c,model})),[]),
   };

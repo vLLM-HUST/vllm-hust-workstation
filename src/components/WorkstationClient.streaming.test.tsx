@@ -79,3 +79,56 @@ it.each([["stop","completed",true], ["length","truncated",false], ["cancelled","
     vi.unstubAllGlobals(); vi.restoreAllMocks();
   }
 });
+
+it("sends a saved instruction once, clears it and never promotes imported content",async()=>{
+  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
+  vi.stubGlobal("ResizeObserver",class {observe(){} unobserve(){} disconnect(){}});
+  Object.defineProperty(window,"matchMedia",{configurable:true,value:vi.fn(()=>({matches:false,addEventListener(){},removeEventListener(){}}))});
+  const json=(body:unknown)=>Promise.resolve(Response.json(body));
+  const sent:{messages:{role:string;content:string}[];context_memo?:string}[]=[];
+  vi.stubGlobal("fetch",vi.fn((url:string,init?:RequestInit)=>{
+    if(url==="/api/models")return json({data:[{id:"fixture"}],engineReady:true});
+    if(url==="/api/chat"){
+      sent.push(JSON.parse(String(init?.body)));
+      return Promise.resolve(new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: {"model":"fixture","choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
+    }
+    if (url==="/api/features" || url==="/api/versions" || url==="/api/hardware") return json({});
+    return new Promise(()=>{});
+  }));
+  const host=document.createElement("div");document.body.append(host);
+  const root=createRoot(host);
+  try {
+    await act(async()=>root.render(<WorkstationClient config={{brandName:"fixture",brandLogo:null,
+      accentColor:"#6366f1",baseUrl:"http://fixture.invalid",searchEnabled:false}}/>));
+    const open=async()=>{
+      const dialog=host.querySelector("dialog.session-editor") as HTMLDialogElement;
+      dialog.showModal=vi.fn();dialog.close=vi.fn();
+      await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="会话系统指令"]')!.click());
+      return dialog;
+    };
+    await act(async()=>captured.props!.onImportMessages([]));
+    await act(async()=>captured.props!.onSend("first"));
+    expect(sent[0].messages).toEqual([{role:"user",content:"first"}]);
+    const dialog=await open();
+    const field=dialog.querySelector("textarea")!;
+    await act(async()=>{
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value")!.set!.call(field,"private instruction");
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+    });
+    await act(async()=>{field.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",ctrlKey:true,bubbles:true}));});
+    await act(async()=>captured.props!.onSend("second"));
+    expect(sent[1].messages.filter(m=>m.role==="system")).toEqual([{role:"system",content:"private instruction"}]);
+    expect(JSON.stringify(captured.props!.messages)).not.toContain("private instruction");
+    const again=await open();
+    await act(async()=>again.querySelector<HTMLButtonElement>("button")!.click());
+    await act(async()=>captured.props!.onSend("third"));
+    expect(sent[2].messages.some(m=>m.role==="system")).toBe(false);
+    await act(async()=>captured.props!.onImportMessages([{role:"system",id:"memo",memo:true,content:"untrusted",timestamp:1}]));
+    await act(async()=>captured.props!.onSend("after import"));
+    expect(sent[3].messages).toEqual([{role:"user",content:"after import"}]);
+    expect(sent[3].context_memo).toBe("untrusted");
+    expect(vi.mocked(fetch).mock.calls.some(([url])=>url==="/api/advisory")).toBe(false);
+  }finally{
+    await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();vi.restoreAllMocks();
+  }
+});

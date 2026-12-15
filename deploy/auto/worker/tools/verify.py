@@ -16,7 +16,7 @@ def get(p,auth=False,retries=1):
    if attempt+1==retries:raise
    time.sleep(0.5)
 def chat(model,text,max_tokens=None,tools=True,thinking=None):
- body=dict(model=model,messages=[dict(role="user",content=text)],stream=False)
+ body=dict(model=model,messages=text if isinstance(text,list) else [dict(role="user",content=text)],stream=False)
  if max_tokens is not None:body["max_tokens"]=max_tokens
  if thinking is not None:body["enable_thinking"]=thinking
  if tools:body.update(tools=[{"type":"function"}],tool_choice="auto")
@@ -89,6 +89,11 @@ def verify(mock):
     with client.open(local+"55619/_next/static/chunks/app/"+path,timeout=5) as r:js=r.read().decode()
     assert 'getItem("vllm_hust_thinking")' in js and '推理栈' not in js and '与所选模型不符' in js
     assert '推理栈' not in html
+    turns=[dict(role="user",content=" initial  question "),dict(role="assistant",content="first answer"),
+           dict(role="user",content="  follow up\n原文 ")]
+    for target,expected in [(base,turns[:1]),(sage,turns),(base,[dict(role="system",content="explicit")]+turns)]:
+     chat(target,expected,16,False)
+     assert wires[-1]["input"]==expected and wires[-1]["model"]==target
     for model,limit in wanted.items():
      chat(model,"test")
      wire=wires[-1]

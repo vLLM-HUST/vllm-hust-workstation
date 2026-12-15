@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync } from "node:fs";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 
@@ -9,7 +9,7 @@ export const PYTHON_FALLBACK_CANDIDATES = ["python3", "python"];
 function isExecutableFile(filePath: string): boolean {
   try {
     accessSync(filePath, constants.X_OK);
-    return true;
+    return statSync(filePath).isFile();
   } catch {
     return false;
   }
@@ -126,7 +126,12 @@ export async function probeEvoScientistRuntime(
       ["-c", "from datetime import UTC; import EvoScientist.sessions; import EvoScientist.cli"],
       {
         cwd: workdir,
-        env: getEvoScientistSpawnEnv({ workdir }),
+        env: {
+          NODE_ENV: process.env.NODE_ENV, PATH: process.env.PATH,
+          PYTHONPATH: [workdir, process.env.PYTHONPATH].filter(Boolean).join(delimiter),
+          PYTHONNOUSERSITE: "1", PYTHONDONTWRITEBYTECODE: "1",
+          LANG: "C.UTF-8",
+        },
         stdio: "ignore",
       }
     );

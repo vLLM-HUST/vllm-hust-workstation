@@ -48,7 +48,7 @@ export default function ResearchClient() {
   async function request(path: string, key = token, body?: Json) {
     const response = await fetch(`/api/research/${path}`, { method: body ? "POST" : "GET",
       headers: { Authorization: `Bearer ${key}`, ...(body ? { "Content-Type": "application/json" } : {}) },
-      ...(body ? { body: JSON.stringify(body) } : {}), cache: "no-store" });
+      ...(body ? { body: JSON.stringify(body) } : {}), redirect: "error", cache: "no-store" });
     if (!response.ok) throw new Error(`研究接口 HTTP ${response.status}；未使用聊天服务凭据代替。`);
     return response;
   }
@@ -56,8 +56,12 @@ export default function ResearchClient() {
     setBusy(true);
     try {
       const data = await (await request("targets", inputKey)).json();
+      if (!Array.isArray(data.targets) || !data.targets.length ||
+          data.targets.some((t: Target) => !t?.id || !t.model) ||
+          new Set(data.targets.map((t: Target) => t.model)).size !== data.targets.length)
+        throw new Error("研究服务可达，但缺少可唯一选择的授权目标。");
       setTargets(data.targets); setModel(data.targets[0]?.model || "");
-      setToken(inputKey); setInputKey(""); setStatus("研究权限已验证；请选择固定后端。");
+      setToken(inputKey); setInputKey(""); setStatus("已获准查看目标。实验权限由所选后端单独检查。");
     } catch (error) { setStatus(String(error)); }
     finally { setBusy(false); }
   }
@@ -85,13 +89,14 @@ export default function ResearchClient() {
     abort.current = new AbortController();
     const started = performance.now();
     try {
+      const input = payload();
       const response = await fetch("/v1/completions", { method: "POST", headers: {
         Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify(payload()), signal: abort.current.signal, cache: "no-store" });
+        body: JSON.stringify(input), signal: abort.current.signal, redirect: "error", cache: "no-store" });
       if (!response.ok) throw new Error(`原始接口 HTTP ${response.status}，没有切换模型或聊天接口。`);
       const trace = response.headers.get("x-research-trace-id");
       const reader = response.body?.getReader();
-      if (!reader || !trace) throw new Error("缺少真实流或研究回执；不能标记成功。");
+      if (!reader || !trace || !/^[a-f0-9]{32}$/.test(trace)) throw new Error("缺少真实流或研究回执；不能标记成功。");
       const decoder = new TextDecoder();
       let buffer = "", text = "", done = false, firstText: number | null = null;
       setStatus("正在接收原始输出；不解析或删除模型控制 token。");
@@ -117,6 +122,15 @@ export default function ResearchClient() {
       }
       const streamEnded = performance.now();
       const observed = await (await request(`receipts/${trace}`)).json();
+      const raw = JSON.stringify(input.prompt);
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw))),
+        byte => byte.toString(16).padStart(2, "0")).join("");
+      const target = targets.find(item => item.model === model);
+      if (!target || response.headers.get("x-research-backend") !== target.id ||
+          response.headers.get("x-research-prompt-sha256") !== digest || observed.trace_id !== trace ||
+          observed.target !== target.id || observed.model !== target.model || observed.engine_model !== target.engine_model ||
+          observed.chat_template_applied !== false || observed.prompt_sha256 !== digest)
+        throw new Error("无法核对追踪标识、固定后端或输入摘要，未确认本次实验。");
       setReceipt({ ...observed, browser_total_ms: streamEnded-started, browser_receipt_fetch_ms: performance.now()-streamEnded, browser_first_text_ms: firstText,
         browser_scope: "浏览器路径包含 WS 中继、网络、排队和推理；公网访问时还包含 Cloudflare；不是纯引擎计时" });
       setStatus(observed.state === "completed" && done ? "原始流正常结束；不代表内容已被事实核验。" :

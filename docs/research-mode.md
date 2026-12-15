@@ -103,3 +103,7 @@ Missing/invalid or incomplete native samples are not displayed as successful
 inference latency. Browser stream time excludes the subsequent receipt fetch,
 which is reported separately. Public browser time includes WS and the public
 network path; HTTP timing does not isolate Cloudflare or gateway overhead.
+
+## 固定目标回执验收
+
+无凭据探测只表示接口可达。个人凭据可列出目标后，仍需后端对每次生成单独授权。隔离目标返回 x-research-trace-id（32 位小写十六进制）、x-research-backend（目标 id）和 x-research-prompt-sha256（文本或整数数组的紧凑 JSON 表示，按 UTF-8 编码）。回执对应字段为 trace_id、target、prompt_sha256，另核对 model、engine_model、chat_template_applied。前端逐项比对，缺失或矛盾不确认成功。仅使用符合此约定并单独核验过的研究服务。验收前保持入口关闭。普通聊天不作为实验后备。
