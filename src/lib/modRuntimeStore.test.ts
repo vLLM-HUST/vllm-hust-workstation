@@ -54,7 +54,7 @@ it("never reports a verified container or prepared image as an effective Mod", a
 });
 
 it("projects target artifact eligibility from a matching deployment receipt without claiming runtime effective", async () => {
-  vi.mocked(fetchUpstreamModels).mockResolvedValueOnce({ reachable: true, ids: ["Qwen/Qwen3.8-27B"] } as Awaited<ReturnType<typeof fetchUpstreamModels>>);
+  vi.mocked(fetchUpstreamModels).mockResolvedValueOnce({ reachable: true, ids: ["other/model", "Qwen/Qwen3.8-27B"] } as Awaited<ReturnType<typeof fetchUpstreamModels>>);
   const receipt = path.join(root, "deployment-public-state.json");
   provenance = { ...provenance, components: {
     core: { name: "vLLM-HUST", repository: "https://github.com/vLLM-HUST/vllm-hust", commitUrl: "", version: "0.28.1", commit: "762f85b311fbab0bcf8921dd216f5093cd58b9b8" },
@@ -68,7 +68,9 @@ it("projects target artifact eligibility from a matching deployment receipt with
   vi.stubEnv("WORKSTATION_DEPLOYMENT_RECEIPT_FILE", receipt);
   const data = await getModRuntime(false);
   expect(data.target?.deploymentProfile).toMatchObject({ tensorParallelSize: 4, pipelineParallelSize: 1, executionMode: "graph" });
-  expect(data.mods.find(item => item.id === "bidkv")?.targetArtifactCompatibility.status).toBe("compatible");
+  expect(data.mods.find(item => item.id === "bidkv")?.targetArtifactCompatibility).toMatchObject({
+    status: "compatible", evaluatedAgainst: { models: ["Qwen/Qwen3.8-27B"] },
+  });
   expect(data.mods.find(item => item.id === "pipeline-microbatch")?.targetArtifactCompatibility).toMatchObject({
     status: "not-applicable",
     reason: expect.stringMatching(/PP2 × TP2.*当前部署拓扑/),

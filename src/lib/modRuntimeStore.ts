@@ -155,7 +155,9 @@ export async function getModRuntime(administrator: boolean): Promise<ModRuntimeP
       physicalDeviceCount: profile.physicalDeviceCount } } : {}), observedMods: null };
   const mods = await Promise.all(MOD_CATALOG.filter(mod => mod.sha).map(async mod => {
     const witness = target.observedMods?.find(item => item.id === mod.id)?.runtimeEffective ?? null;
-    const targetArtifactCompatibility = assessTargetArtifactCompatibility(mod.id, provenance, { models: target.models,
+    // A multi-model router can list unrelated models. Only the matching
+    // deployment receipt identifies the model behind this instance.
+    const targetArtifactCompatibility = assessTargetArtifactCompatibility(mod.id, provenance, { models: profile ? [profile.model] : target.models,
       tensorParallelSize: profile?.tensorParallelSize, pipelineParallelSize: profile?.pipelineParallelSize,
       executionMode: profile?.executionMode, configuration: await savedConfiguration(root, mod.id) });
     return {

@@ -28,7 +28,7 @@ describe("machine-readable Mod catalog", () => {
     expect(degraded.map(mod => mod.availability.status)).toEqual(["available", "available", "available", "available"]);
     expect(MOD_CATALOG.filter(mod => mod.availability.status === "available")).toHaveLength(4);
     expect(MOD_CATALOG.filter(mod => mod.availability.status === "qualified-unpublished")).toHaveLength(0);
-    expect(MOD_CATALOG.find(mod => mod.id === "pipeline-microbatch")?.applicability.currentModelApplicable).toBe(false);
+    expect(MOD_CATALOG.every(mod => mod.applicability.currentModelApplicable === null)).toBe(true);
   });
 
   it("fails closed for previews and truthful external capabilities", () => {

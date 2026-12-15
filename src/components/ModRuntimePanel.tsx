@@ -8,7 +8,8 @@ import ModCanaryPanel from "./ModCanaryPanel";
 
 const phases: Record<string, string> = { queued: "排队中", preparing: "准备中", prepared: "已准备 · 未应用", superseded: "目标已变化", failed: "准备失败", interrupted: "执行中断 · 待核查" };
 
-export default function ModRuntimePanel({ token, onAuthorizationExpired, onLibraryChanged }: {
+export default function ModRuntimePanel({ token, onAuthorizationExpired, onLibraryChanged, onSnapshot, refreshId }: {
+  onSnapshot?: (data: ModRuntimePayload | null) => void; refreshId?: number;
   token: string; onAuthorizationExpired: () => void; onLibraryChanged: () => void;
 }) {
   const [data, setData] = useState<ModRuntimePayload | null>(null);
@@ -43,7 +44,8 @@ export default function ModRuntimePanel({ token, onAuthorizationExpired, onLibra
     setData(null); setConfirmation(false); setRiskAcknowledged(false);
     void load();
     return invalidate;
-  }, [load, invalidate]);
+  }, [load, invalidate, refreshId]);
+  useEffect(() => { onSnapshot?.(data); }, [data, onSnapshot]);
   const busy = Boolean(data?.tasks.some(task => ["queued", "preparing"].includes(task.status)));
   const recoveryRequired = Boolean(data?.tasks.some(task => task.status === "interrupted"));
   useEffect(() => {

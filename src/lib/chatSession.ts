@@ -14,14 +14,15 @@ export function decodeChatSession(text: string): { messages: Message[]; streamin
     throw new Error("不是受支持的工作台会话文件");
   }
   const seen = new Set<string>();
-  const messages = data.messages.map((item: Message) => {
-    if (!item || !["user", "assistant"].includes(item.role) || typeof item.id !== "string" ||
+  const messages = data.messages.map((item: Message, index: number) => {
+    if (!item || !(["user", "assistant"].includes(item.role) || (index === 0 && item.role === "system" && item.memo === true)) || typeof item.id !== "string" ||
       !item.id || seen.has(item.id) || typeof item.content !== "string" ||
       typeof item.timestamp !== "number" || !Number.isFinite(item.timestamp)) {
       throw new Error("会话消息格式无效，未导入或截断任何记录");
     }
     seen.add(item.id);
     const message: Message = { id: item.id, role: item.role, content: item.content, timestamp: item.timestamp };
+    if (item.role === "system") message.memo = true;
     for (const key of ["reasoning", "completionNotice"] as const) {
       if (item[key] !== undefined && typeof item[key] !== "string") throw new Error("会话文字字段无效");
       if (item[key] !== undefined) message[key] = item[key];

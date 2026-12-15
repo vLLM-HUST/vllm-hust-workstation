@@ -27,7 +27,7 @@ export function buildResponsesRequest(body: Record<string, unknown>, messages: u
   const textOnly = plainTextRoute(body.model);
   const budget = resolveOutputBudget(body);
   const options = { ...body };
-  for (const key of ["messages", "max_tokens", "web_search", "enable_thinking"]) delete options[key];
+  for (const key of ["messages", "context_memo", "max_tokens", "web_search", "enable_thinking"]) delete options[key];
   if (textOnly) {
     for (const key of ["tools", "tool_choice", "parallel_tool_calls", "previous_response_id",
       "reasoning", "reasoning_effort", "thinking_token_budget", "max_completion_tokens"]) delete options[key];

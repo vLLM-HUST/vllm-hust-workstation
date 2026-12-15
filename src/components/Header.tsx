@@ -17,7 +17,8 @@ interface HeaderProps {
   liveModelSwitchSupported: boolean;
   onModelChange: (m: string) => void;
   onOpenModelHub: () => void;
-  onOpenAgentLab: () => void;
+  onOpenAgentLab?: () => void;
+  researchEnabled?: boolean;
   onOpenMetrics: () => void;
   onOpenInference: () => void;
   theme: "light" | "dark";
@@ -36,6 +37,7 @@ export default function Header({
   onModelChange,
   onOpenModelHub,
   onOpenAgentLab,
+  researchEnabled,
   onOpenMetrics,
   onOpenInference,
   theme,
@@ -86,10 +88,10 @@ export default function Header({
           <nav aria-label="工作站工具" className="workspace-tools-popover app-surface app-border absolute right-0 top-full z-30 mt-2 w-52 rounded-xl border p-1.5 shadow-xl">
             <Link href="/" scroll={false} aria-current={path === "/" ? "page" : undefined} onClick={closeTools}><MessageSquareText size={15} />智能对话</Link>
             <button type="button" onClick={() => { closeTools(); onOpenModelHub(); }}><PackageOpen size={15} />模型库</button>
-            <button type="button" onClick={() => { closeTools(); onOpenAgentLab(); }}><Bot size={15} />EvoScientist 任务与日志</button>
+            {onOpenAgentLab && <button type="button" onClick={() => { closeTools(); onOpenAgentLab(); }}><Bot size={15} />EvoScientist 任务与日志</button>}
             <Link href="/mods" scroll={false} aria-current={path === "/mods" ? "page" : undefined} onClick={closeTools}><Puzzle size={15} />Mod 中心</Link>
-            <Link href="/research" scroll={false} aria-current={path === "/research" ? "page" : undefined} onClick={closeTools}><Telescope size={15} />研究模式 · 原始 prompt</Link>
-            <Link href="/switch" scroll={false} aria-current={path === "/switch" ? "page" : undefined} onClick={closeTools}><Zap size={15} />GenNova 推理开关</Link>
+            {researchEnabled && <Link href="/research" scroll={false} aria-current={path === "/research" ? "page" : undefined} onClick={closeTools}><Telescope size={15} />研究模式</Link>}
+            <Link href="/switch" scroll={false} aria-current={path === "/switch" ? "page" : undefined} onClick={closeTools}><Zap size={15} />GenNova 优化效果回放</Link>
           </nav>
         </details>
         <button

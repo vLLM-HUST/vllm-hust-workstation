@@ -36,7 +36,8 @@ it("requires scoped credentials, keeps them out of storage and exposes raw reque
   try {
     await act(async()=>root.render(<ResearchClient />));
     expect(fetch).not.toHaveBeenCalled();
-    expect(host.textContent).toContain("不添加 chat template");
+    expect(host.textContent).toContain("将原始输入直接发送到指定后端");
+    expect(host.textContent).not.toContain("首次部署");
     const input=host.querySelector<HTMLInputElement>('[aria-label="研究凭据"]')!;
     await act(async()=>set(input,"fixture-research-key"));
     await act(async()=>host.querySelector<HTMLButtonElement>("button")!.click());

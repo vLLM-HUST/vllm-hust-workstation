@@ -1,4 +1,5 @@
 export interface Message {
+  memo?: true;
   id: string;
   role: "user" | "assistant" | "system";
   content: string;

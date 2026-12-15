@@ -11,7 +11,7 @@ import {
 import { NextRequest } from "next/server";
 import type { SearchResult } from "@/types";
 import { ChatSseDecoder, classifyCompletion } from "@/lib/chatStream";
-import { plainTextRoute } from "@/lib/liveChatModel";
+import { memoText } from "@/lib/comparison";
 import { buildResponsesRequest } from "@/lib/chatRequest";
 import {
   extractResponsesStreamDelta,
@@ -28,13 +28,11 @@ import {
 
 export const runtime = "nodejs";
 
-const THINKING_BUDGET_SYSTEM_PROMPT =
-  process.env.WORKSTATION_SYSTEM_PROMPT ||
-  "你是一个有用的AI助手。请给出清晰、准确、完整的回答。";
 export async function POST(req: NextRequest) {
   const body = await req.json();
   const { messages, model, stream = true } = body;
-  const doSearch = Boolean(body.web_search) && !plainTextRoute(model);
+  // Search runs here before inference. Text-only models need no tool support.
+  const doSearch = body.web_search === true;
   const encoder = new TextEncoder();
 
   let searchResults: SearchResult[] = [];
@@ -42,10 +40,10 @@ export async function POST(req: NextRequest) {
   let searchAttempted = false;
   let outboundMessages = Array.isArray(messages) ? [...messages] : [];
 
-  // Prepend system prompt if none exists to constrain thinking verbosity
-  if (!outboundMessages.some((m: { role: string }) => m.role === "system") && THINKING_BUDGET_SYSTEM_PROMPT) {
+  const configuredPrompt = process.env.WORKSTATION_SYSTEM_PROMPT?.trim();
+  if (!outboundMessages.some((m: { role: string }) => m.role === "system") && configuredPrompt) {
     outboundMessages = [
-      { role: "system", content: THINKING_BUDGET_SYSTEM_PROMPT },
+      { role: "system", content: configuredPrompt },
       ...outboundMessages,
     ];
   }
@@ -69,6 +67,19 @@ export async function POST(req: NextRequest) {
           return message;
         });
       }
+    }
+  }
+
+  // Add summaries only after retrieval so they cannot become search queries.
+  if (typeof body.context_memo === "string" && body.context_memo.trim()) {
+    const index = outboundMessages.findIndex(message => message?.role === "user");
+    if (index >= 0) {
+      const message = outboundMessages[index];
+      const prefix = memoText(body.context_memo);
+      const content = Array.isArray(message.content)
+        ? [{ type: "input_text", text: prefix }, ...message.content]
+        : prefix + message.content;
+      outboundMessages[index] = { ...message, content };
     }
   }
 

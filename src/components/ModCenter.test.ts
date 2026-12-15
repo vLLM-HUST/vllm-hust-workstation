@@ -28,7 +28,7 @@ it("renders the reviewed 19-entry catalog with independent qualification axes", 
   const cards = [...host.querySelectorAll("article")];
   expect(cards).toHaveLength(19);
   expect(cards[0].textContent).toContain("可用性");
-  expect(cards[0].textContent).toContain("当前模型适用性");
+  expect(cards[0].textContent).toContain("适用条件");
   expect(cards[0].textContent).toContain("功能资格");
   expect(cards[0].textContent).toContain("效果资格");
   expect(cards[0].textContent).toContain("推荐等级");
@@ -36,9 +36,9 @@ it("renders the reviewed 19-entry catalog with independent qualification axes", 
   expect(cards.every(card => card.querySelector("dl")?.className.includes("[overflow-wrap:anywhere]"))).toBe(true);
   expect(cards[0].textContent).toContain("已测配置不推荐");
   expect(cards.find(card => card.textContent?.includes("Pipeline Microbatch"))?.textContent).toContain("组织目录与安装入口已发布");
-  expect(cards.find(card => card.textContent?.includes("Pipeline Microbatch"))?.textContent).toContain("当前部署不适用");
+  expect(cards.find(card => card.textContent?.includes("Pipeline Microbatch"))?.textContent).toContain("需匹配并行配置");
   expect(cards.find(card => card.textContent?.includes("Adaptive Quantized KV"))?.textContent).toContain("目录预览");
-  expect(cards.find(card => card.textContent?.includes("PegaFlow"))?.textContent).toContain("健康检查尚未接入");
+  expect(cards.find(card => card.textContent?.includes("PegaFlow"))?.textContent).toContain("暂不支持连接检测");
 });
 
 it("filters availability, current-model applicability, intent categories, and preview entries", async () => {
@@ -52,8 +52,7 @@ it("filters availability, current-model applicability, intent categories, and pr
   expect(await filter("available")).toHaveLength(4);
   expect(await filter("preview")).toHaveLength(14);
   const applicable = await filter("applicable");
-  expect(applicable).toHaveLength(2);
-  expect(applicable.map(card => card.querySelector("h2")?.textContent)).toEqual(["BidKV", "DiffSpec"]);
+  expect(applicable).toHaveLength(0);
   expect((await filter("observability")).map(card => card.querySelector("h2")?.textContent)).toEqual(expect.arrayContaining(["PegaFlow", "KV Transfer Observability", "Scheduler Policy Lab"]));
 });
 
@@ -104,4 +103,19 @@ it("requires an explicit performance-risk opt-in before an administrator can pre
   await act(async () => confirm.click());
   const [, request] = fetchMock.mock.calls.find(([, options]) => options?.method === "POST")!;
   expect(JSON.parse(String(request.body))).toMatchObject({ id: "bidkv", action: "install", riskAcknowledged: true });
+});
+
+it("filters by the verified runtime profile, independently of library readiness", async () => {
+  const library = await fetchMock();
+  fetchMock.mockImplementation(async url => url !== "/api/mod-runtime" ? library : ({
+    ok:true, json: async () => ({
+      target: { identityVerified:true, deploymentProfile:{}, models:["fixture"], observedMods:null },
+      tasks:[], mods:[{ id:"bidkv", targetArtifactCompatibility:{status:"compatible"} }]
+    })
+  }));
+  await act(async () => root.render(createElement(ModCenter)));
+  const select = host.querySelector<HTMLSelectElement>('[aria-label="筛选 Mod"]') ?? host.querySelector("select")!;
+  await act(async () => { select.value = "applicable"; select.dispatchEvent(new Event("change",{bubbles:true})); });
+  expect([...host.querySelectorAll("article h2")].map(el => el.textContent)).toEqual(["BidKV"]);
+  expect(host.textContent).not.toContain("运行已生效");
 });

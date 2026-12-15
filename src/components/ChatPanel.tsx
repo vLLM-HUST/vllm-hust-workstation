@@ -323,6 +323,10 @@ export default function ChatPanel({
         className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6" onScroll={follow.onScroll}>
         <div ref={follow.content} className="mx-auto max-w-4xl space-y-5">
           {rows.map((row,index)=>{
+            if (row[0].memo) return <details key={row[0].id} className="app-surface-muted rounded-xl p-3 text-sm">
+              <summary className="cursor-pointer">前文摘要</summary>
+              <p className="mt-2 whitespace-pre-wrap">{row[0].content}</p>
+            </details>;
             const latest=index===rows.length-1;
             const paired=row.length>1;
             return <div key={row[0].id} className={paired?"desk-pair":""}>

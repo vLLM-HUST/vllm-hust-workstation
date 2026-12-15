@@ -190,3 +190,11 @@ export function assessModCompatibility(modId: string, runtime: RuntimeProvenance
 
   return result("unverified", "该扩展尚无当前宿主制品的精确功能验收映射，不能推断生命周期兼容性。", runtime);
 }
+
+/** Eligibility requires the registered instance, its deployment and the tested configuration. */
+export function instanceEligibility(runtime: import("./modRuntimeTypes").ModRuntimePayload | null, id: string) {
+  const target = runtime?.target;
+  if (!target?.identityVerified || !target.deploymentProfile || !target.models.length) return "unknown";
+  const match = runtime?.mods?.find(mod => mod.id === id)?.targetArtifactCompatibility;
+  return match?.status ?? "unknown";
+}

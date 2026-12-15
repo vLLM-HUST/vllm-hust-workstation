@@ -3,6 +3,12 @@ import { decodeChatSession, encodeChatSession } from "./chatSession";
 
 const message = {id:"old",role:"assistant" as const,timestamp:1792400000000,content:"## 旧回答\n\n| A |\n| --- |\n| 4 |\n\n$$x^2$$",reasoning:"思考独立保留",completionStatus:"completed" as const};
 describe("lossless local-only chat recovery", () => {
+  it("keeps the editable memo separate from the original question", () => {
+    const memo = {id:"note",role:"system" as const,memo:true as const,content:"quoted",timestamp:1};
+    const user = {id:"turn",role:"user" as const,content:"question",timestamp:2};
+    expect(decodeChatSession(encodeChatSession([memo,user])).messages).toEqual([memo,user]);
+    expect(() => decodeChatSession(encodeChatSession([user,memo]))).toThrow();
+  });
   it("round trips old raw Markdown, math, reasoning and terminal state without regeneration", () => {
     expect(decodeChatSession(encodeChatSession([message])).messages).toEqual([message]);
   });

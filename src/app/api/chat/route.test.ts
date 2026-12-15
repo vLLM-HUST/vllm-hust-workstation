@@ -262,12 +262,31 @@ describe("Responses API chat adapter", () => {
 });
 
 describe("chat search context injection", () => {
-  it("does not run search for a text-only route on the Workstation bridge", async () => {
-    vi.stubEnv("WORKSTATION_BRIDGE_TEXT_DEFAULT", "1");
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({status:"completed",output_text:"ok"})));
-    const result = await POST(request(false, { model: "Intern-S2-Preview", web_search: true }));
-    expect(result.status).toBe(200);
-    expect(webSearch.getWebSearchContext).not.toHaveBeenCalled();
+  it.each(["Intern-S2-Preview", "Sage-A1.5", "DeepSeek-V4.1-Flash-1017-W8A8", "qwen4-35b-a3b"])(
+    "retrieves text for %s without sending the memo to search", async model => {
+      vi.stubEnv("WORKSTATION_BRIDGE_TEXT_DEFAULT", "1");
+      webSearch.getWebSearchContext.mockResolvedValue({ attempted: true, results: [], context: "fixture", query: "测试" });
+      const upstream = vi.fn().mockResolvedValue(Response.json({ status: "completed", output_text: "ok" }));
+      vi.stubGlobal("fetch", upstream);
+      const result = await POST(request(false, { model, web_search: true, context_memo: "private" }));
+      expect(result.status).toBe(200);
+      expect(webSearch.getWebSearchContext).toHaveBeenCalledWith("测试", true);
+      const payload = JSON.parse(upstream.mock.calls[0][1].body);
+      expect(payload.context_memo).toBeUndefined();
+      expect(payload.input[0].content).toMatch(/private[\s\S]*fixture[\s\S]*测试/);
+    });
+
+  it("leaves plain chats unchanged and respects explicit system messages", async () => {
+    vi.stubEnv("WORKSTATION_SYSTEM_PROMPT", "");
+    const upstream = vi.fn().mockImplementation(() => Response.json({ status: "completed", output_text: "ok" }));
+    vi.stubGlobal("fetch", upstream);
+    const messages = [{ role: "user", content: "hello" }];
+    await POST(request(false, { messages }));
+    expect(JSON.parse(upstream.mock.calls[0][1].body).input).toEqual(messages);
+    vi.stubEnv("WORKSTATION_SYSTEM_PROMPT", "optional");
+    messages.unshift({ role: "system", content: "custom" });
+    await POST(request(false, { messages }));
+    expect(JSON.parse(upstream.mock.calls[1][1].body).input).toEqual(messages);
   });
   const question = "请只用一句中文回答：天空为什么是蓝色？";
 

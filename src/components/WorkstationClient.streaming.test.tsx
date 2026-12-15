@@ -20,6 +20,7 @@ it.each([["stop","completed",true], ["length","truncated",false], ["cancelled","
   const stream = new ReadableStream<Uint8Array>({start(value){ controller = value; }});
   const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
   vi.stubGlobal("fetch", vi.fn((url: string) => {
+    if (url === "/api/features") return json({advisory:true});
     if (url === "/api/chat") return Promise.resolve(new Response(stream));
     if (url === "/api/models") return json({data:[{id:"fixture"}],engineReady:true});
     if (url === "/api/versions") return json({available:false});
@@ -48,9 +49,10 @@ it.each([["stop","completed",true], ["length","truncated",false], ["cancelled","
     expect(captured.props!.loading).toBe(false);
     expect(captured.props!.messages.at(-1)).toMatchObject({content:"最终答案",completionStatus});
     expect(captured.props!.messages.at(-1)).not.toHaveProperty("reasoning");
-    // An indefinitely pending advisory cannot delay original completion.
-    expect(captured.props!.messages.at(-1)?.advisory).toEqual(shouldAudit ? {status:"pending"} : undefined);
+    expect(captured.props!.messages.at(-1)?.advisory).toBeUndefined();
     const calls = vi.mocked(fetch).mock.calls;
+    expect(calls.some(call => call[0] === "/api/advisory")).toBe(false);
+    await act(async () => captured.props!.onAuditMessage(captured.props!.messages.at(-1)!.id));
     const advisoryCall = calls.find(call => call[0] === "/api/advisory");
     if (shouldAudit) {
       expect(advisoryCall).toBeDefined();
