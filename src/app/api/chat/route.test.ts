@@ -411,3 +411,17 @@ describe("retrieval outcome contract",()=>{
   expect(webSearch.getWebSearchContext).not.toHaveBeenCalled();
  });
 });
+
+it("gives a recovery action for an actual window rejection",async()=>{
+  vi.stubGlobal("fetch",vi.fn().mockResolvedValue(Response.json({error:{code:"context_length_exceeded"}},{status:400})));
+  const res=await POST(request(false,{context_memo:"summary"}));
+  expect(res.status).toBe(400);
+  expect((await res.json()).error).toMatch(/上下文.*缩短.*新建/);
+});
+
+it("does not invent a window diagnosis for a generic engine rejection",async()=>{
+  vi.stubGlobal("fetch",vi.fn().mockResolvedValue(Response.json({error:{code:"engine_request_failed"}},{status:400})));
+  const res=await POST(request(false,{enable_thinking:true}));
+  expect(res.status).toBe(400);
+  expect((await res.json()).error).toMatch(/未说明具体原因.*如上下文过长/);
+});

@@ -44,7 +44,7 @@ export function ModelList({current, ids, profiles, onPick}: PickerProps) {
       <Cpu size={17}/>
       <span><b>{modelChoiceLabel(id, ids)}</b>
         {p.description && <small>{p.description}</small>}
-        <small>{p.thinking === false ? "文本模式" : "可选深度思考"}{p.vision && " · 图片"} · 上下文 {p.context?.toLocaleString() ?? "未报告"} · 输出 {p.output?.toLocaleString() ?? "由服务决定"}</small>
+        <small>{p.thinking === false ? "文本模式" : "可选深度思考"}{p.vision && " · 图片"} · 上下文 {p.context?.toLocaleString() ?? "未报告"} · 输出 {p.output?.toLocaleString() ?? "服务未报告，按站点预算请求"}</small>
       </span>
       {current === id && <Check size={17}/>}
     </button>;
@@ -85,8 +85,8 @@ export function Budget({messages,draft,profile,children}:{
       {context && <progress value={total} max={context}/>}
       <p>历史约 {prior.toLocaleString()} · 本次输入约 {current.toLocaleString()} tokens</p>
       <p>上下文容量 {context?.toLocaleString() ?? "服务未报告"}{context && " · 余量约 "+Math.max(context-total,0).toLocaleString()}</p>
-      <p>单次输出上限 {output ? output.toLocaleString()+" tokens" : "由服务决定"}</p>
-      <small>按文本粗估，未计入图片、系统提示和检索结果。输出还需占用剩余上下文。</small>
+      <p>单次输出上限 {output ? output.toLocaleString()+" tokens" : "服务未报告，按站点预算请求"}</p>
+      <small>按文本粗估，未计入模板、图片、系统提示和检索结果。输入、思考与正文共用总窗口，实际可生成长度以服务分词后的余量为准。</small>
       {pct>=80 && <p className="text-amber-300">接近容量上限，可新建对话或切换长上下文模型。</p>}
       {children}
     </div>

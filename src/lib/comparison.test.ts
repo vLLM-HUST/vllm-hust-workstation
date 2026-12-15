@@ -51,8 +51,22 @@ it("keeps the deployed model policy and reads previous workstation exports",()=>
   const ids=["qwen4-35b-a3b","GLM-4-9B-Chat","Yi-1.5-9B-Chat","new-route"];
   const data=profilesFor(ids,{"new-route":{thinking:true,output:8192}});
   expect(data[ids[0]].thinking).toBe(true);
-  for(const id of ids.slice(1,3))expect(data[id]).toMatchObject({thinking:false,output:512});
+  for(const id of ids.slice(1,3))expect(data[id]).toMatchObject({thinking:false,output:undefined});
   expect(data["new-route"]).toMatchObject({thinking:true,output:8192});
   const legacy={...replies[1],modelId:undefined,requestedModel:"Sage-A1.5"};
   expect(decodeChatSession(encodeChatSession([legacy])).messages[0].modelId).toBe("Sage-A1.5");
+});
+
+it("never invents a model budget from a sibling or site default",()=>{
+  const ids=["qwen4-35b-a3b","Sage-A1.5","Intern-S2-Preview","DeepSeek-V4.1-Flash-1017-W8A8","new"];
+  for(const id of ids){
+    expect(profilesFor(ids,{},"",16384)[id].output).toBeUndefined();
+    const live={[id]:discoverProfile({context_tokens:32768,max_output_tokens:16384})};
+    expect(profilesFor(ids,live,"",16384)[id]).toMatchObject({context:32768,output:16384});
+    const narrow={[id]:{context:8192,output:512}};
+    expect(profilesFor(ids,narrow,JSON.stringify(live),16384)[id]).toMatchObject(narrow[id]);
+    expect(profilesFor(ids,live,JSON.stringify(narrow),16384)[id]).toMatchObject(narrow[id]);
+    expect(profilesFor(ids,live,"",128)[id].output).toBe(128);
+  }
+  expect(discoverProfile({max_model_len:8192,context_tokens:32768}).context).toBe(8192);
 });
