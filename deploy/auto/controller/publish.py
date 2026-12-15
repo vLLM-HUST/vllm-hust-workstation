@@ -48,6 +48,8 @@ def promote(item,prior,front=3001,drill=False):
             check(state()["active"]==item,"watchdog rollback")
             retry(lambda:probe(front,item,prior),2)
         retry(lambda:inspect(public,item,False),pause=10)
+        # Revalidate the candidate's registered listener after the public checks.
+        probe(front,item,prior)
         update("accept",item)
     except BaseException:
         d=state()

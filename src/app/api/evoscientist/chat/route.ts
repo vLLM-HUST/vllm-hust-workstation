@@ -160,6 +160,11 @@ export async function POST(req: NextRequest) {
       return Response.json({ error: "prompt 不能为空" }, { status: 400 });
     }
 
+    const integration = await getEvoScientistIntegrationStatus(model);
+    if (!integration.ready) {
+      recordApiRequest("/api/evoscientist/chat", "POST", 503, (performance.now() - start) / 1000);
+      return Response.json({error:"科研任务环境尚未就绪。"}, {status:503});
+    }
     const searchContext = await getWebSearchContext(prompt, webSearch);
     const effectivePrompt = searchContext.context
       ? `${searchContext.context}\n研究任务：${prompt}`
@@ -167,8 +172,6 @@ export async function POST(req: NextRequest) {
     const result = await runEvoScientist(effectivePrompt, model, req.signal);
     const stdout = cleanEvoScientistOutput(result.stdout);
     const stderr = cleanEvoScientistOutput(result.stderr);
-    const integration = await getEvoScientistIntegrationStatus(model);
-
     if (result.exitCode !== 0) {
       recordApiRequest("/api/evoscientist/chat", "POST", 502, (performance.now() - start) / 1000);
       const detail = summarizeEvoScientistFailure(`${stderr}\n${stdout}`);

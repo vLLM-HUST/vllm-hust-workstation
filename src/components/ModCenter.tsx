@@ -119,6 +119,7 @@ export default function ModCenter() {
       </form>}
       {error && <div role="alert" className="rounded-xl border p-4 text-sm" style={{ color: "var(--danger)", borderColor: "var(--danger)" }}>{error}</div>}
       {payload && !payload.storageReady && <p className="app-text-secondary text-sm">Mod 安装存储未就绪，目前只能浏览目录。</p>}
+      {payload?.storageReady && payload.storageReadOnly && <p className="app-text-secondary text-sm">Mod 制品库已只读挂载。安装、配置和实例准备均已关闭。</p>}
       <ModRuntimePanel token={token} onSnapshot={setRuntime} refreshId={refreshId} onAuthorizationExpired={expireAuthorization} onLibraryChanged={refreshLibrary} />
       <div className="flex flex-wrap items-center gap-3">
         <label className="min-w-0 flex-1"><span className="sr-only">搜索 Mod</span><input type="search" placeholder="搜索 Mod 或能力…" value={query} onChange={event => setQuery(event.target.value)} className="app-control w-full rounded-xl border px-4 py-2.5 text-sm" /></label>
@@ -150,7 +151,7 @@ export default function ModCenter() {
           {mod.availability.status === "qualified-unpublished" && <p className="app-text-muted mt-auto pt-5 text-xs leading-5">功能资格已有固定证据，但集成尚未发布，当前不可准备或应用。</p>}
           {mod.kind === "external" && <p className="app-text-muted mt-auto pt-5 text-xs leading-5">{mod.actions.externalHealth ? "仅开放连接配置与健康检查。" : "暂不支持连接检测。"}</p>}
           {administrator && mod.stateError && <p role="alert" className="mt-3 text-sm" style={{ color: "var(--danger)" }}>{mod.stateError}</p>}
-          {administrator && mod.actions.prepare && mod.sha && <details className="mt-auto pt-5"><summary className="app-text-secondary cursor-pointer py-2 text-sm">制品与配置</summary><div className="pt-3">
+          {administrator && payload?.storageReady && !payload.storageReadOnly && mod.actions.prepare && mod.sha && <details className="mt-auto pt-5"><summary className="app-text-secondary cursor-pointer py-2 text-sm">制品与配置</summary><div className="pt-3">
             {mod.currentRuntimeState.installed && mod.actions.configure && <details className="mb-4 text-sm"><summary className="cursor-pointer app-text-secondary py-2">配置 · {mod.currentRuntimeState.configured ? "已保存" : "未配置"}</summary>
               <p className="app-text-muted my-2 text-xs leading-5">仅接受 launch_options。BidKV / LatchMoE 可先保存空对象；DiffSpec 需要 speculative_config.model。配置不代表宿主兼容。</p>
               <label className="block"><span className="sr-only">{mod.name} 配置 JSON</span><textarea rows={5} value={configs[mod.id] ?? (mod.id === "diffspec" ? '{"launch_options":{"speculative_config":{"model":"","method":"eagle3"}}}' : "{}")} onChange={event => setConfigs(value => ({...value, [mod.id]: event.target.value}))} className="app-control w-full rounded-lg border p-3 font-mono text-xs" /></label>
@@ -165,7 +166,7 @@ export default function ModCenter() {
           </div></details>}
         </article>)}
       </section>
-      {administrator && confirmation && <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "var(--overlay)" }}><section ref={confirmationRef} role="dialog" aria-modal="true" tabIndex={-1} className="app-surface-raised max-h-[calc(100vh-2rem)] w-full max-w-lg overflow-y-auto rounded-xl border app-border p-5" aria-label="操作确认">
+      {administrator && payload?.storageReady && !payload.storageReadOnly && confirmation && <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "var(--overlay)" }}><section ref={confirmationRef} role="dialog" aria-modal="true" tabIndex={-1} className="app-surface-raised max-h-[calc(100vh-2rem)] w-full max-w-lg overflow-y-auto rounded-xl border app-border p-5" aria-label="操作确认">
         <h2 className="font-medium">确认{labels[confirmation.action]} · {confirmation.id}</h2>
         <p className="app-text-secondary mt-2 text-sm leading-6">{confirmation.action === "install" ? "将构建固定源码，并在隔离的制品验收环境中验证；这只是 Mod 库准备，不会让当前推理加载。正式应用必须把 Extension Manager 与插件装入运行 vLLM 命令的同一环境，并通过获批部署原子切换。" : confirmation.action === "uninstall" ? "先停用库内意图，再移入可恢复归档。归档仍占用磁盘；不会删除共享数据。" : "仅更新 Mod 库的配置或启用意图，不代表正在运行。"}</p>
         {confirmedMod?.effectiveness.status === "not-beneficial-in-tested-cell" && <p className="mt-3 rounded-lg border p-3 text-sm leading-6 text-amber-300" style={{ borderColor: "var(--warning)" }}>已测性能风险：{confirmedMod.effectiveness.detail} 继续只表示你明确选择准备或配置该功能资格制品，不代表推荐，也不会默认应用到生产。</p>}

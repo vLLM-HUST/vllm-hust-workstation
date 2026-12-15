@@ -1,4 +1,7 @@
 import importlib.util
+import json
+import sqlite3
+import tempfile
 from pathlib import Path
 import unittest
 
@@ -25,3 +28,35 @@ class ExecutionTrace(unittest.TestCase):
                     self.assertNotEqual(trace.match(route, dict(event, **change), live, 100), "matched")
                 self.assertEqual(trace.match(route, None, live, 100), "pending")
                 self.assertEqual(trace.match(route, event, None, 100), "pending")
+
+    def test_terminal_span_and_retry_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"test.db"
+            key = "1"*32
+            db = sqlite3.connect(path)
+            db.executescript("""
+              CREATE TABLE request_events(trace_id,method,path,requested_model,model_id,status,error_kind,backend_id);
+              CREATE TABLE trace_spans(id INTEGER PRIMARY KEY,trace_id,span_name,attributes_json);
+            """)
+            db.execute("INSERT INTO request_events VALUES (?,'POST','/v1/responses','m','m',200,NULL,'b')",(key,))
+            def sample(*attrs):
+                db.execute("DELETE FROM trace_spans")
+                for a in attrs:
+                    kind = "upstream.headers" if "attempt" in a else "upstream.stream"
+                    db.execute("INSERT INTO trace_spans VALUES (NULL,?,?,?)",(key,kind,json.dumps(a)))
+                db.commit()
+                return trace.lookup(path,key)
+            failed = dict(attempt=0,backend_id="a",status=503)
+            last = dict(attempt=1,backend_id="b",status=200)
+            done = dict(result="complete")
+            try:
+                self.assertEqual(sample(failed,last,done)["attempt"],1)
+                self.assertEqual(sample(dict(last,attempt=0),done)["attempt"],0)
+                for case in [(failed,last),(failed,last,dict(result="upstream_stream_error")),
+                             (failed,last,done,done),(last,done),(failed,dict(last,backend_id="a"),done),
+                             (dict(failed,status=200),last,done),(failed,dict(last,attempt=True),done)]:
+                    self.assertIsNone(sample(*case))
+                db.execute("UPDATE request_events SET error_kind='upstream_stream_error'")
+                self.assertIsNone(sample(failed,last,done))
+            finally:
+                db.close()

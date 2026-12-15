@@ -7,6 +7,12 @@ import { useRef, useState } from "react";
 type Target = { id: string; model: string; engine_model: string; shared: boolean };
 type Json = Record<string, unknown>;
 
+async function textDigest(text: string) {
+  const bytes = new TextEncoder().encode(text);
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export function TimingSummary({ receipt }: { receipt: Json }) {
   const native = receipt.native_timing as Json | undefined;
   const ms = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? `${value.toFixed(1)} ms` : "未知";
@@ -57,7 +63,7 @@ export default function ResearchClient() {
     try {
       const data = await (await request("targets", inputKey)).json();
       if (!Array.isArray(data.targets) || !data.targets.length ||
-          data.targets.some((t: Target) => !t?.id || !t.model) ||
+          data.targets.some((t: Target) => !t?.id || !t.model || !t.engine_model) ||
           new Set(data.targets.map((t: Target) => t.model)).size !== data.targets.length)
         throw new Error("研究服务可达，但缺少可唯一选择的授权目标。");
       setTargets(data.targets); setModel(data.targets[0]?.model || "");
@@ -97,7 +103,8 @@ export default function ResearchClient() {
       const trace = response.headers.get("x-research-trace-id");
       const reader = response.body?.getReader();
       if (!reader || !trace || !/^[a-f0-9]{32}$/.test(trace)) throw new Error("缺少真实流或研究回执；不能标记成功。");
-      const decoder = new TextDecoder();
+      const decoder = new TextDecoder("utf-8", {fatal: true});
+      const reasons = new Set<string>();
       let buffer = "", text = "", done = false, firstText: number | null = null;
       setStatus("正在接收原始输出；不解析或删除模型控制 token。");
       for (;;) {
@@ -108,10 +115,12 @@ export default function ResearchClient() {
         for (const line of lines) {
           if (!line.startsWith("data:")) continue;
           const data = line.slice(5).trim();
+          if (data && done) throw new Error("结束标记后仍有输出，未确认本次实验。");
           if (data === "[DONE]") { done = true; continue; }
           if (!data) continue;
           const event = JSON.parse(data);
           for (const choice of event.choices || []) {
+            if (choice.finish_reason != null) reasons.add(choice.finish_reason);
             if (choice.text) {
               if (firstText === null) firstText = performance.now()-started;
               text += choice.text;
@@ -120,18 +129,24 @@ export default function ResearchClient() {
           setOutput(text);
         }
       }
+      buffer += decoder.decode();
+      if (buffer.trim()) throw new Error("输出流存在未结束的数据行，未确认本次实验。");
       const streamEnded = performance.now();
       const observed = await (await request(`receipts/${trace}`)).json();
-      const raw = JSON.stringify(input.prompt);
-      const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw))),
-        byte => byte.toString(16).padStart(2, "0")).join("");
+      const receiptFetched = performance.now();
+      const [digest, outputDigest] = await Promise.all([textDigest(JSON.stringify(input.prompt)), textDigest(text)]);
       const target = targets.find(item => item.model === model);
       if (!target || response.headers.get("x-research-backend") !== target.id ||
           response.headers.get("x-research-prompt-sha256") !== digest || observed.trace_id !== trace ||
           observed.target !== target.id || observed.model !== target.model || observed.engine_model !== target.engine_model ||
           observed.chat_template_applied !== false || observed.prompt_sha256 !== digest)
         throw new Error("无法核对追踪标识、固定后端或输入摘要，未确认本次实验。");
-      setReceipt({ ...observed, browser_total_ms: streamEnded-started, browser_receipt_fetch_ms: performance.now()-streamEnded, browser_first_text_ms: firstText,
+      if (observed.output_text_sha256 !== outputDigest || observed.done !== done ||
+          !Array.isArray(observed.finish_reasons) || observed.finish_reasons.length !== reasons.size ||
+          [...reasons].some(reason => !observed.finish_reasons.includes(reason)) ||
+          (observed.state === "completed" && (!done || reasons.size !== 1 || !reasons.has("stop"))))
+        throw new Error("输出摘要或结束状态与回执不一致，未确认本次实验。");
+      setReceipt({ ...observed, browser_total_ms: streamEnded-started, browser_receipt_fetch_ms: receiptFetched-streamEnded, browser_first_text_ms: firstText,
         browser_scope: "浏览器路径包含 WS 中继、网络、排队和推理；公网访问时还包含 Cloudflare；不是纯引擎计时" });
       setStatus(observed.state === "completed" && done ? "原始流正常结束；不代表内容已被事实核验。" :
         observed.state === "length" ? "生成额度耗尽，原始输出可能不完整；未标记成功。" : "流未正常完成，请查看实际回执。");
