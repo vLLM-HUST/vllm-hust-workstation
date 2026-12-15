@@ -78,15 +78,17 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
         publish.assert_called_with([])
         self.assertEqual(publish.call_count, 4)
 
-    def test_model_switch_keeps_history_and_tool_turns_intact(self):
-        history = [{"role": "assistant", "content": "old"}, {"role": "user", "content": "who?"}]
-        payload = {"input": history}
-        mark_model(payload, "new")
-        self.assertIn("本轮模型：new", payload["input"][-1]["content"])
-        self.assertEqual(history[-1]["content"], "who?")
-        continuation = {"messages": history, "previous_response_id": "previous"}
-        mark_model(continuation, "new")
-        self.assertIs(continuation["messages"], history)
+    def test_route_identity_never_changes_conversation(self):
+        from copy import deepcopy
+        for field in ("messages", "input"):
+            for tail in ("who?", [{"type": "input_text", "text": "next"}]):
+                for prior in ([], [{"role": "assistant", "content": "old"}],
+                              [{"role": "tool", "content": "output"}]):
+                    payload = {field: [{"role": "system", "content": "original"}, *prior,
+                                       {"role": "user", "content": tail}]}
+                    before = deepcopy(payload)
+                    mark_model(payload, "new")
+                    self.assertEqual(payload, before)
 
     def test_unknown_router_source_cannot_replace_a_release(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -12,7 +12,7 @@ import { requestAnswerAdvisory } from "@/lib/answerAdvisory";
 import Header from "@/components/Header";
 import { CompactChat } from "./CompactChat";
 import { asInput, includesImages, type Attachment } from "@/lib/attachments";
-import { selectedPath, selectAnswer, pendingChoice, branchAt, memoText, perTokenMs } from "@/lib/comparison";
+import { selectedPath, selectAnswer, pendingChoice, branchAt, perTokenMs } from "@/lib/comparison";
 import { ChatBar, ComparePicker } from "./ChatModels";
 import type { Profiles } from "@/lib/chatProfile";
 import WorkspaceRail from "./WorkspaceRail";
@@ -159,7 +159,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
       return;
     }
     try {
-      setWebSearch(window.localStorage.getItem("vllm_hust_web_search") === "1");
+      setWebSearch(window.localStorage.getItem("vllm_hust_web_search_v2") === "1");
     } catch {
       // ignore localStorage errors
     }
@@ -272,7 +272,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
     setWebSearch((prev) => {
       const next = !prev;
       try {
-        window.localStorage.setItem("vllm_hust_web_search", next ? "1" : "0");
+        window.localStorage.setItem("vllm_hust_web_search_v2", next ? "1" : "0");
       } catch {
         // ignore localStorage errors
       }
@@ -391,12 +391,14 @@ export default function WorkstationClient({ config, children }: { config: AppCon
           let failureDetail="";
           try {
             // UI notices and private reasoning are never sent back as an answer.
-            const history = selectedPath([...previous,userMsg]).map(asInput);
+            const path = selectedPath([...previous,userMsg]);
+            const memo = path[0]?.role === "system" ? path[0].content : undefined;
+            const history = path.filter(m => m.role !== "system").map(asInput);
 
             const res = await fetch("/api/chat", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ messages: history, model, stream: true, web_search: webSearch, enable_thinking: think, max_tokens: profiles[model]?.output }),
+              body: JSON.stringify({ messages: history, context_memo: memo, model, stream: true, web_search: webSearch, enable_thinking: think, max_tokens: profiles[model]?.output }),
               signal: ctrl.signal,
             });
 
@@ -757,8 +759,8 @@ export default function WorkstationClient({ config, children }: { config: AppCon
       {compact && <CompactChat messages={messages} model={displayedModel} context={profiles[model]?.context}
         budget={profiles[model]?.output} close={()=>setCompact(false)}
         apply={(summary,tail)=>{
-          const memo:Message={role:"user",content:memoText(summary,tail.length>0),id:crypto.randomUUID(),timestamp:Date.now()};
-          const combined=tail.length ? [{...tail[0],content:memo.content+tail[0].content},...tail.slice(1)] : [memo];
+          const memo:Message={role:"system",memo:true,content:summary.trim(),id:crypto.randomUUID(),timestamp:Date.now()};
+          const combined=[memo,...tail];
           openChat(makeConversation(combined,"摘要 · "+titleOf(session.active),session.active.draft,model));
           setCompact(false);
         }}/>}

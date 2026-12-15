@@ -19,11 +19,11 @@ export function CompactChat({messages,model,budget,context,apply,close}:{
   useEffect(()=>()=>ctrl.current?.abort(),[]);
   const path=selectedPath(messages);
   const last=path.findLastIndex(m=>m.role==="user");
-  const split=last>0 ? last : path.length;
-  const transcript=path.slice(0,split).map(m=>(m.role==="user"?"提问":"回答")+"\n"+plainText(m)).join("\n\n");
+  const split=last>0 && path.slice(0,last).some(m=>!m.memo) ? last : path.length;
+  const transcript=path.slice(0,split).map(m=>(m.role==="system"?"前文摘要":m.role==="user"?"提问":"回答")+"\n"+plainText(m)).join("\n\n");
   const tail=path.slice(split);
   const before=inputSize(path.slice(0,split),"").total;
-  const after=summary.trim() ? estimateTokens(memoText(summary,tail.length>0))+(tail.length?0:4) : 0;
+  const after=summary.trim() ? estimateTokens(memoText(summary))+(tail.length?0:4) : 0;
   const longer=!!after && after>=before;
   const target=Math.max(8,Math.min(500,Math.floor(before/3)));
   async function summarize() {
