@@ -1,11 +1,33 @@
 """Workstation's local GenNova-D catalogue. No user input controls the origin."""
 import asyncio
 import logging
+import os
+import ssl
+from pathlib import Path
+from urllib.parse import urlsplit
 import re
 import time
 from dataclasses import replace
 
-BRIDGE = "http://127.0.0.1:18187/workstation"
+def origin():
+    url = os.environ["WORKSTATION_MODEL_ORIGIN"]
+    parsed = urlsplit(url)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or parsed.query or parsed.fragment or parsed.path or "\\" in url
+            or any(c.isspace() for c in url)):
+        raise ValueError("Expected a dedicated HTTPS origin")
+    return url
+
+
+def client_options():
+    key = Path(os.environ["WORKSTATION_MODEL_KEY_FILE"]).read_text().strip()
+    if not key or any(c.isspace() for c in key):
+        raise ValueError("Invalid model credential")
+    return dict(verify=ssl.create_default_context(cafile=os.getenv("WORKSTATION_MODEL_CA")),
+                follow_redirects=False, headers={"Authorization": "Bearer " + key})
+
+
+
 POLL = 15
 STALE = 45
 MAX_CONTEXT = 32768
@@ -66,7 +88,8 @@ def discover(doc, seeds):
 
 class Discovery:
     def __init__(self, seeds, publish):
-        if not seeds or any(r.backend_url != BRIDGE for r in seeds) or \
+        self.origin = origin()
+        if not seeds or any(r.backend_url != self.origin for r in seeds) or \
                 "Sage-A1.5" not in {r.public_name for r in seeds}:
             raise ValueError("unexpected Workstation bridge configuration")
         self.seeds = {seed.public_name: seed for seed in seeds}
@@ -76,7 +99,7 @@ class Discovery:
 
     async def refresh(self, client):
         try:
-            res = await client.get(BRIDGE + "/v1/models", timeout=3.0, follow_redirects=False)
+            res = await client.get(self.origin + "/v1/models", timeout=3.0, follow_redirects=False)
             res.raise_for_status()
             models = discover(res.json(), self.seeds)
             self.last_success = time.monotonic()

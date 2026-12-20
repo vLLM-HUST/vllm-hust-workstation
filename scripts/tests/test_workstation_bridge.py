@@ -1,5 +1,7 @@
 """Workstation-only gateway contract. No production network, keys or state."""
 import json
+import os
+from unittest.mock import patch
 from dataclasses import dataclass
 from pathlib import Path
 import sys
@@ -40,7 +42,23 @@ def seeds():
     return result
 
 
+@patch.dict(os.environ, WORKSTATION_MODEL_ORIGIN="https://models.example.org")
 class BridgeTest(unittest.IsolatedAsyncioTestCase):
+    def test_origin_binding(self):
+        for url in ("https://wrong.example.org", "http://models.example.org", "https://user@models.example.org"):
+            with patch.dict(os.environ, WORKSTATION_MODEL_ORIGIN=url), self.assertRaises(ValueError):
+                discovery.Discovery(seeds(), Mock())
+
+    def test_client_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "project"
+            path.write_text("example")
+            with patch.dict(os.environ, WORKSTATION_MODEL_KEY_FILE=str(path)):
+                options = discovery.client_options()
+                self.assertEqual(options["headers"]["Authorization"], "Bearer example")
+                self.assertFalse(options["follow_redirects"])
+                self.assertTrue(options["verify"].check_hostname)
+
     def test_limits_and_dynamic_backend(self):
         routes = {route.public_name: route for route in seeds()}
         model = {"id": "new-model", "context_tokens": 65536, "max_output_tokens": 32768}
@@ -52,7 +70,7 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(m.max_context_tokens, m.max_output_tokens) for m in ready],
                          [(8192, 2048), (32768, 16384)])
         self.assertEqual(ready[1].backend_model, "new-model")
-        self.assertEqual(ready[1].backend_url, discovery.BRIDGE)
+        self.assertEqual(ready[1].backend_url, discovery.origin())
         with self.assertRaises(ValueError):
             discovery.discover({"data": [model, model]}, routes)
 
