@@ -89,9 +89,9 @@
 +        # The engine (or authenticated DS gateway) clamps to the remaining
 +        # window using the actual rendered prompt. UTF-8 estimates are telemetry
 +        # only; rejecting or truncating here would lose valid compressed text.
-+        limit = min(physical_route.max_output_tokens, 16384, physical_route.max_context_tokens)
++        limit = min(physical_route.max_output_tokens, physical_route.max_context_tokens)
 +        key = "max_output_tokens" if route == "/v1/responses" else "max_tokens"
-+        payload[key] = min(requested_output_tokens(payload), limit)
++        payload[key] = min(requested_output_tokens(payload), limit) if key in payload else limit
          ranked_routes = [physical_route]
          routing_reason = "explicit"
  

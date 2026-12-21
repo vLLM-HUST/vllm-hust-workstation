@@ -3,18 +3,19 @@ import { plainTextRoute, usesWorkstationBridge } from "./liveChatModel";
 /** One budget policy for both ordinary browser requests and explicit API calls. */
 export const DEFAULT_OUTPUT_BUDGET = 32768;
 
-export function resolveOutputBudget(body: Record<string, unknown>, configured = process.env.WORKSTATION_DEFAULT_MAX_TOKENS): number {
+export function resolveOutputBudget(body: Record<string, unknown>, configured = process.env.WORKSTATION_DEFAULT_MAX_TOKENS): number | undefined {
   const first = body.max_tokens;
   const second = body.max_output_tokens;
   if (first !== undefined && second !== undefined && first !== second) {
     throw new Error("max_tokens 与 max_output_tokens 不一致");
   }
   const explicit = first ?? second;
+  if (explicit === undefined && usesWorkstationBridge()) return undefined;
   const value = explicit === undefined ? Number(configured ?? DEFAULT_OUTPUT_BUDGET) : explicit;
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
     throw new Error(explicit === undefined ? "服务生成预算配置无效" : "生成预算必须为正整数");
   }
-  return usesWorkstationBridge() ? Math.min(value, 16384) : value;
+  return value;
 }
 
 export function buildResponsesRequest(body: Record<string, unknown>, messages: unknown[]) {

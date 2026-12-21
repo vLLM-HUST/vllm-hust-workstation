@@ -5,7 +5,7 @@
       "command": [
         "/bin/bash",
         "-ec",
-        "umask 077\nexport PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/root NO_PROXY=\"*\" no_proxy=\"*\"\ncd /root/.local/share/workstation/release-live\nexport WORKSTATION_BRIDGE_TEXT_DEFAULT=1 WORKSTATION_DEFAULT_MAX_TOKENS=16384 HOSTNAME=127.0.0.1 PORT=3001 NODE_ENV=production NEXT_TELEMETRY_DISABLED=1\nexport WORKSTATION_IMPLICIT_THINKING_MODELS=Qwen/Qwen3.5-35B-A3B\necho prepared; while grep -qE '0100007F:0BB9 .* 0A ' /proc/net/tcp; do sleep 0.04; done\necho handover-started; touch /tmp/started; exec /root/.local/share/workstation/tools/node-v20.19.6-linux-arm64/bin/node --env-file=/root/.local/share/workstation/config/workstation.env server.js"
+        "umask 077\nexport PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/root NO_PROXY=\"*\" no_proxy=\"*\"\ncd /root/.local/share/workstation/release-live\nexport WORKSTATION_BRIDGE_TEXT_DEFAULT=1 HOSTNAME=127.0.0.1 PORT=3001 NODE_ENV=production NEXT_TELEMETRY_DISABLED=1\nexport WORKSTATION_IMPLICIT_THINKING_MODELS=Qwen/Qwen3.5-35B-A3B\necho prepared; while grep -qE '0100007F:0BB9 .* 0A ' /proc/net/tcp; do sleep 0.04; done\necho handover-started; touch /tmp/started; exec /root/.local/share/workstation/tools/node-v20.19.6-linux-arm64/bin/node --env-file=/root/.local/share/workstation/config/workstation.env server.js"
       ],
       "image": "@IMAGE@",
       "imagePullPolicy": "IfNotPresent",

@@ -93,7 +93,7 @@ def verify():
     for model in raw:
      caps=model.get("capabilities") or {}
      context=min(v for v in (model.get("context_tokens"),model.get("max_model_len"),caps.get("context_tokens")) if v is not None)
-     output=min(16384,context,model["max_output_tokens"])
+     output=min(context,model["max_output_tokens"])
      if caps.get("output_tokens") is not None:
       output=min(output,caps["output_tokens"])
      wanted[model["id"]]=(context,output)
@@ -121,7 +121,9 @@ def verify():
      chat(model,"test",32768,True,True)
      wire=wires[-1]
      assert wire["chat_template_kwargs"]["enable_thinking"]==(model==base)
-     assert wire["max_output_tokens"]==limit[1]
+     assert wire["max_output_tokens"]==min(limit[1],32768)
+     chat(model,"test",limit[1],False)
+     assert wires[-1]["max_output_tokens"]==limit[1]
      chat(model,"test",19,False,False)
      assert wires[-1]["max_output_tokens"]==19 and not wires[-1]["chat_template_kwargs"]["enable_thinking"]
      print("fixture",model,limit[1],"default off; opt-in",model==base,flush=True)

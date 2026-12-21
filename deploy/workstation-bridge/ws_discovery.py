@@ -76,7 +76,7 @@ def discover(doc, seeds):
         length = min(contexts)
         if not 512 < length < 2**53:
             continue
-        output = min(16384, length, *outputs)
+        output = min(length, *outputs)
         concurrency = bounded(item.get("max_active_requests"), base.max_active_requests,
                               base.max_active_requests)
         ready[name] = replace(base, max_context_tokens=length, max_output_tokens=output,

@@ -70,7 +70,7 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
                              capabilities={"context_tokens": restricted})
                 route, = discovery.discover({"data": [model]}, routes)
                 self.assertEqual(route.max_context_tokens, expected)
-                self.assertEqual(route.max_output_tokens, min(expected, 16384))
+                self.assertEqual(route.max_output_tokens, min(expected, 393216))
 
     def test_catalogue_context_fits_public_profile(self):
         routes = {route.public_name: route for route in seeds()}
@@ -93,7 +93,7 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
         ]}, routes)
         self.assertEqual([m.public_name for m in ready], ["Sage-A1.5", "new-model"])
         self.assertEqual([(m.max_context_tokens, m.max_output_tokens) for m in ready],
-                         [(8192, 2048), (65536, 16384)])
+                         [(8192, 2048), (65536, 32768)])
         self.assertEqual(ready[1].backend_model, "new-model")
         self.assertEqual(ready[1].backend_url, discovery.origin())
         with self.assertRaises(ValueError):
