@@ -30,7 +30,6 @@ def client_options():
 
 POLL = 15
 STALE = 45
-MAX_CONTEXT = 32768
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}(?:/[A-Za-z0-9][A-Za-z0-9_.-]{0,127})?")
 LOG = logging.getLogger("sage-codex-router")
 
@@ -59,7 +58,7 @@ def discover(doc, seeds):
         if base is None:
             base = replace(seeds["Sage-A1.5"], public_name=name, backend_id="gnd-" + name,
                            display_name=name + " (GenNova-D)", backend_model=name, aliases=(),
-                           max_context_tokens=MAX_CONTEXT, max_active_requests=8)
+                           max_active_requests=8)
         # Seed configuration defines identity, aliases and concurrency only.
         # Project limits can be lower than the engine's declared capability.
         caps = item.get("capabilities") or {}
@@ -74,8 +73,8 @@ def discover(doc, seeds):
         if (not contexts or item.get("max_output_tokens") is None
                 or any(type(v) is not int or v <= 0 for v in contexts + outputs)):
             continue
-        length = min(MAX_CONTEXT, *contexts)
-        if length <= 512:
+        length = min(contexts)
+        if not 512 < length < 2**53:
             continue
         output = min(16384, length, *outputs)
         concurrency = bounded(item.get("max_active_requests"), base.max_active_requests,
