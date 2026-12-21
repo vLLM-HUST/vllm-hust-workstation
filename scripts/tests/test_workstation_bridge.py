@@ -74,6 +74,30 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             discovery.discover({"data": [model, model]}, routes)
 
+    def test_all_declared_context_limits_apply(self):
+        routes = {route.public_name: route for route in seeds()}
+        model = {"id": "Sage-A1.5", "max_output_tokens": 16384}
+        for limits, expected in [
+            ({"context_tokens": 32768, "max_model_len": 4096,
+              "capabilities": {"context_tokens": 8192}}, 4096),
+            ({"context_tokens": 2048, "max_model_len": 8192}, 2048),
+            ({"context_tokens": None, "max_model_len": 8192}, 8192),
+            ({"context_tokens": 8192}, 8192),
+        ]:
+            with self.subTest(limits=limits):
+                route, = discovery.discover({"data": [dict(model, **limits)]}, routes)
+                self.assertEqual((route.max_context_tokens, route.max_output_tokens),
+                                 (expected, expected))
+
+    def test_invalid_secondary_limit_does_not_publish_a_larger_window(self):
+        routes = {route.public_name: route for route in seeds()}
+        valid = {"id": "healthy", "context_tokens": 32768, "max_output_tokens": 4096}
+        for limit in (0, -1, False, "8192", 512):
+            with self.subTest(limit=limit):
+                invalid = dict(valid, id="limited", max_model_len=limit)
+                models = discovery.discover({"data": [invalid, valid]}, routes)
+                self.assertEqual([m.public_name for m in models], ["healthy"])
+
     async def test_transient_error_expiration_and_empty_snapshot(self):
         publish = Mock()
         worker = discovery.Discovery(seeds(), publish)
