@@ -1,13 +1,22 @@
 """Read-only deployment assertions. Never send prompts or use API keys."""
 from pathlib import Path
+from urllib.error import URLError
 import sys, json, hashlib, urllib.request as u
 def require(ok,detail):
     if not ok:raise RuntimeError(detail)
 def get(host,path):
     req=u.Request(host+path,headers={"User-Agent":"GenNova-Workstation-Client/1.0","Cache-Control":"no-cache"})
-    with u.build_opener(u.ProxyHandler({})).open(req,timeout=6) as response:
-        require(response.status==200,"HTTP "+path)
-        return response.read(8*1024*1024)
+    opener=u.build_opener(u.ProxyHandler({}))
+    # Only retry transient public read timeouts. Never retry failed assertions here.
+    attempts=3 if req.type=="https" else 1
+    for attempt in range(attempts):
+        try:
+            with opener.open(req,timeout=6) as response:
+                require(response.status==200,"HTTP "+path)
+                return response.read(8*1024*1024)
+        except (URLError,TimeoutError) as exc:
+            if attempt+1==attempts or not isinstance(getattr(exc,"reason",exc),TimeoutError):
+                raise
 def inspect(host,item,full=True):
     for page in (["/","/research","/mods","/switch"] if full else ["/"]):
         html=get(host,page).decode()

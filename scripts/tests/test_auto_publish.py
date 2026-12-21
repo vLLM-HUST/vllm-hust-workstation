@@ -15,6 +15,29 @@ seed = runpy.run_path(str(HERE / "seed.py"))["seed"]
 
 
 class AutoPublishTest(unittest.TestCase):
+    def test_public_probe_retries_only_timeouts(self):
+        from unittest.mock import MagicMock, patch
+        from urllib.error import URLError
+        get = runpy.run_path(str(HERE / "probe.py"))["get"]
+        with patch("urllib.request.build_opener") as build:
+            call = build.return_value.open
+            response = MagicMock()
+            body = response.__enter__.return_value
+            body.status = 200
+            body.read.return_value = b"ok"
+            call.side_effect = [URLError(TimeoutError()), TimeoutError(), response]
+            self.assertEqual(get("https://example.org", "/"), b"ok")
+            for error, count in [(TimeoutError(), 3), (URLError("certificate"), 1)]:
+                call.reset_mock()
+                call.side_effect = error
+                with self.assertRaises(type(error)):
+                    get("https://example.org", "/")
+                self.assertEqual(call.call_count, count)
+            body.status = 503
+            call.side_effect = [response]
+            with self.assertRaises(RuntimeError):
+                get("https://example.org", "/")
+
     def test_context_change_requires_exact_operator_approval(self):
         compare = runpy.run_path(str(HERE / "probe.py"))["compare"]
         old, new = {"sha":"a"}, {"sha":"b","router":{"port":18196}}
