@@ -32,7 +32,7 @@ export function discoverProfile(item: Record<string, unknown>): ChatProfile {
   };
 }
 
-export function profilesFor(ids: string[], upstream: Profiles = {}, config = "", budget?: number): Profiles {
+export function profilesFor(ids: string[], upstream: Profiles = {}, config = ""): Profiles {
   let custom: Profiles = {};
   if (config) {
     try { custom = JSON.parse(config) ?? {}; }
@@ -48,7 +48,7 @@ export function profilesFor(ids: string[], upstream: Profiles = {}, config = "",
     // No declaration means unknown. Leave the request field absent so the
     // API applies its deployment default and the final tokenizer checks space.
     const declared = smallest(profile?.output, live?.output);
-    const output = declared ? smallest(declared, budget, context) : undefined;
+    const output = declared ? smallest(declared, context) : undefined;
     return [id, {
       context, output,
       system: live?.system === false || profile?.system === false ? false : undefined,

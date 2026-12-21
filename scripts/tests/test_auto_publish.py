@@ -27,6 +27,11 @@ class AutoPublishTest(unittest.TestCase):
             compare(new,old,after,before,policy)
         policy.write_text(json.dumps({"from":"a","to":"b","contexts":{"model":[32768,1048576]}}))
         compare(new,old,after,before,policy)
+        policy.write_text(json.dumps({"from":"a","to":"b","outputs":{"model":[16384,393216]}}))
+        compare(new,old,profile(1048576,393216),after,policy)
+        with self.assertRaises(RuntimeError):
+            compare(new,old,profile(1048576,65536),after,policy)
+        policy.write_text(json.dumps({"from":"a","to":"b","contexts":{"model":[32768,1048576]}}))
         for target in (profile(65536),profile(8192),profile(1048576,8192)):
             with self.assertRaises(RuntimeError):
                 compare(new,old,target,before,policy)

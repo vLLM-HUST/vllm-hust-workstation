@@ -3,7 +3,6 @@ import { fetchUpstreamEngineProbe, fetchUpstreamModels } from "@/lib/upstream";
 import { isUnifiedRouterMode } from "@/lib/config";
 
 import { profilesFor } from "@/lib/chatProfile";
-import { resolveOutputBudget } from "@/lib/chatRequest";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,7 +49,7 @@ export async function GET() {
       object: "list",
       data: availableIds.map((id) => ({ id, object: "model" })),
       upstreamAvailable: modelsProbe.reachable,
-      profiles: profilesFor(availableIds, modelsProbe.profiles, process.env.WORKSTATION_CHAT_PROFILES, resolveOutputBudget({})),
+      profiles: profilesFor(availableIds, modelsProbe.profiles, process.env.WORKSTATION_CHAT_PROFILES),
       liveModelSwitchSupported,
       engineReady:
         engineProbe.state === "healthy"

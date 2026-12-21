@@ -23,7 +23,7 @@ def inspect(host,item,full=True):
     profiles=doc["profiles"]
     for name in ready:
         p=profiles[name]
-        require(type(p["context"]) is int and 512<p["context"]<2**53 and 0<p["output"]<=min(p["context"],16384),"invalid limits")
+        require(type(p["context"]) is int and 512<p["context"]<2**53 and type(p["output"]) is int and 0<p["output"]<=p["context"],"invalid limits")
     versions=json.loads(get(host,"/api/versions"))
     require(type(versions["available"]) is bool,"provenance response")
     if full:
@@ -37,15 +37,21 @@ def compare(item,old,a,b,approval):
     require(item.get("router") and a[0]==b[0] and a[2]==b[2] and a[1].keys()==b[1].keys(),
             "model list or verification state changed")
     changed={}
+    outputs={}
     for name,profile in a[1].items():
         previous=b[1][name]
-        require(profile[1:]==previous[1:],"non-context capability changed")
+        require(profile[2:]==previous[2:],"mode changed")
+        if profile[1]!=previous[1]:
+            require(profile[1]>previous[1],"output regression")
+            outputs[name]=[previous[1],profile[1]]
         if profile[0]!=previous[0]:
             require(profile[0]>previous[0],"context regression")
             changed[name]=[previous[0],profile[0]]
-    require(changed and approval.is_file() and json.loads(approval.read_bytes())==
-            {"from":old["sha"],"to":item["sha"],"contexts":changed},
-            "unapproved context change")
+    expected={"from":old["sha"],"to":item["sha"]}
+    if changed:expected["contexts"]=changed
+    if outputs:expected["outputs"]=outputs
+    require((changed or outputs) and approval.is_file() and json.loads(approval.read_bytes())==expected,
+            "unapproved model limits")
 
 if __name__=="__main__":
     host,active,prev=sys.argv[1:]

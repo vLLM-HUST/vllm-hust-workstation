@@ -5,13 +5,13 @@ import { readFileSync } from "node:fs";
 afterEach(() => vi.unstubAllEnvs());
 
 describe("generation budget and thinking wire contract", () => {
-  it("recognizes an existing 9470 deployment and caps legacy 32K output settings", () => {
+  it("leaves the default to bridge discovery even with legacy configuration", () => {
     vi.stubEnv("WORKSTATION_UNIFIED_ROUTER_MODE", "true");
     vi.stubEnv("VLLM_HUST_BASE_URL", "http://127.0.0.1:18186/");
     vi.stubEnv("WORKSTATION_DEFAULT_MAX_TOKENS", "32768");
     const model = "qwen4-35b-a3b";
     expect(buildResponsesRequest({ model }, [])).toMatchObject({
-      max_output_tokens: 16384, chat_template_kwargs: { enable_thinking: false },
+      max_output_tokens: undefined, chat_template_kwargs: { enable_thinking: false },
     });
     expect(buildResponsesRequest({ model, enable_thinking: true, max_tokens: 64 }, [])).toMatchObject({
       max_output_tokens: 64, chat_template_kwargs: { enable_thinking: true },
@@ -24,7 +24,7 @@ describe("generation budget and thinking wire contract", () => {
       vi.stubEnv("WORKSTATION_BRIDGE_TEXT_DEFAULT", "1");
       const req = buildResponsesRequest({ model, enable_thinking: true, tools: [{}],
         previous_response_id: "old", max_output_tokens: 65536, chat_template_kwargs: { flag: true } }, []);
-      expect(req).toEqual({ model, stream: true, input: [], max_output_tokens: 16384,
+      expect(req).toEqual({ model, stream: true, input: [], max_output_tokens: 65536,
         chat_template_kwargs: { enable_thinking: false } });
       expect(buildResponsesRequest({ model, max_tokens: 4096 }, []).max_output_tokens).toBe(4096);
     });

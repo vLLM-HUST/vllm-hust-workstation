@@ -60,13 +60,13 @@ it("keeps the deployed model policy and reads previous workstation exports",()=>
 it("never invents a model budget from a sibling or site default",()=>{
   const ids=["qwen4-35b-a3b","Sage-A1.5","Intern-S2-Preview","DeepSeek-V4.1-Flash-1017-W8A8","new"];
   for(const id of ids){
-    expect(profilesFor(ids,{},"",16384)[id].output).toBeUndefined();
+    expect(profilesFor(ids,{},"")[id].output).toBeUndefined();
     const live={[id]:discoverProfile({context_tokens:32768,max_output_tokens:16384})};
-    expect(profilesFor(ids,live,"",16384)[id]).toMatchObject({context:32768,output:16384});
+    expect(profilesFor(ids,live,"")[id]).toMatchObject({context:32768,output:16384});
     const narrow={[id]:{context:8192,output:512}};
-    expect(profilesFor(ids,narrow,JSON.stringify(live),16384)[id]).toMatchObject(narrow[id]);
-    expect(profilesFor(ids,live,JSON.stringify(narrow),16384)[id]).toMatchObject(narrow[id]);
-    expect(profilesFor(ids,live,"",128)[id].output).toBe(128);
+    expect(profilesFor(ids,narrow,JSON.stringify(live))[id]).toMatchObject(narrow[id]);
+    expect(profilesFor(ids,live,JSON.stringify(narrow))[id]).toMatchObject(narrow[id]);
+    expect(profilesFor(ids,{[id]:{context:1048576,output:393216}})[id].output).toBe(393216);
   }
   expect(discoverProfile({max_model_len:8192,context_tokens:32768}).context).toBe(8192);
 });
