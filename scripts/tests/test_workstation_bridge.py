@@ -1,5 +1,7 @@
 """Workstation-only gateway contract. No production network, keys or state."""
 import json
+import os
+from unittest.mock import patch
 from dataclasses import dataclass
 from pathlib import Path
 import sys
@@ -40,7 +42,48 @@ def seeds():
     return result
 
 
+@patch.dict(os.environ, WORKSTATION_MODEL_ORIGIN="https://models.example.org")
 class BridgeTest(unittest.IsolatedAsyncioTestCase):
+    def test_origin_binding(self):
+        for url in ("https://wrong.example.org", "http://models.example.org", "https://user@models.example.org"):
+            with patch.dict(os.environ, WORKSTATION_MODEL_ORIGIN=url), self.assertRaises(ValueError):
+                discovery.Discovery(seeds(), Mock())
+
+    def test_client_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "project"
+            path.write_text("example")
+            with patch.dict(os.environ, WORKSTATION_MODEL_KEY_FILE=str(path)):
+                options = discovery.client_options()
+                self.assertEqual(options["headers"]["Authorization"], "Bearer example")
+                self.assertFalse(options["follow_redirects"])
+                self.assertTrue(options["verify"].check_hostname)
+
+    def test_context_tracks_live_catalogue_and_project_policy(self):
+        routes = {route.public_name: route for route in seeds()}
+        for name in ("Sage-A1.5", "new-model"):
+            for context, restricted, expected in [
+                (1048576, None, 1048576), (1048576, 8192, 8192),
+                (65536, 1048576, 65536), (32768, None, 32768),
+            ]:
+                model = dict(id=name, context_tokens=context, max_output_tokens=393216,
+                             capabilities={"context_tokens": restricted})
+                route, = discovery.discover({"data": [model]}, routes)
+                self.assertEqual(route.max_context_tokens, expected)
+                self.assertEqual(route.max_output_tokens, min(expected, 16384))
+
+    def test_catalogue_context_fits_public_profile(self):
+        routes = {route.public_name: route for route in seeds()}
+        for size, expected in [(2**53 - 1, 2**53 - 1), (2**53, None)]:
+            item = dict(id="new", max_model_len=size, max_output_tokens=8192,
+                        capabilities={"output_tokens": None})
+            ready = discovery.discover({"data": [item]}, routes)
+            self.assertEqual([r.max_context_tokens for r in ready],
+                             [] if expected is None else [expected])
+        item["context_tokens"] = 4096
+        route, = discovery.discover({"data": [item]}, routes)
+        self.assertEqual((route.max_context_tokens, route.max_output_tokens), (4096, 4096))
+
     def test_limits_and_dynamic_backend(self):
         routes = {route.public_name: route for route in seeds()}
         model = {"id": "new-model", "context_tokens": 65536, "max_output_tokens": 32768}
@@ -50,11 +93,35 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
         ]}, routes)
         self.assertEqual([m.public_name for m in ready], ["Sage-A1.5", "new-model"])
         self.assertEqual([(m.max_context_tokens, m.max_output_tokens) for m in ready],
-                         [(8192, 2048), (32768, 16384)])
+                         [(8192, 2048), (65536, 16384)])
         self.assertEqual(ready[1].backend_model, "new-model")
-        self.assertEqual(ready[1].backend_url, discovery.BRIDGE)
+        self.assertEqual(ready[1].backend_url, discovery.origin())
         with self.assertRaises(ValueError):
             discovery.discover({"data": [model, model]}, routes)
+
+    def test_all_declared_context_limits_apply(self):
+        routes = {route.public_name: route for route in seeds()}
+        model = {"id": "Sage-A1.5", "max_output_tokens": 16384}
+        for limits, expected in [
+            ({"context_tokens": 32768, "max_model_len": 4096,
+              "capabilities": {"context_tokens": 8192}}, 4096),
+            ({"context_tokens": 2048, "max_model_len": 8192}, 2048),
+            ({"context_tokens": None, "max_model_len": 8192}, 8192),
+            ({"context_tokens": 8192}, 8192),
+        ]:
+            with self.subTest(limits=limits):
+                route, = discovery.discover({"data": [dict(model, **limits)]}, routes)
+                self.assertEqual((route.max_context_tokens, route.max_output_tokens),
+                                 (expected, expected))
+
+    def test_invalid_secondary_limit_does_not_publish_a_larger_window(self):
+        routes = {route.public_name: route for route in seeds()}
+        valid = {"id": "healthy", "context_tokens": 32768, "max_output_tokens": 4096}
+        for limit in (0, -1, False, "8192", 512):
+            with self.subTest(limit=limit):
+                invalid = dict(valid, id="limited", max_model_len=limit)
+                models = discovery.discover({"data": [invalid, valid]}, routes)
+                self.assertEqual([m.public_name for m in models], ["healthy"])
 
     async def test_transient_error_expiration_and_empty_snapshot(self):
         publish = Mock()

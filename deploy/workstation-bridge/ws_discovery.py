@@ -1,14 +1,35 @@
 """Workstation's local GenNova-D catalogue. No user input controls the origin."""
 import asyncio
 import logging
+import os
+import ssl
+from pathlib import Path
+from urllib.parse import urlsplit
 import re
 import time
 from dataclasses import replace
 
-BRIDGE = "http://127.0.0.1:18187/workstation"
+def origin():
+    url = os.environ["WORKSTATION_MODEL_ORIGIN"]
+    parsed = urlsplit(url)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or parsed.query or parsed.fragment or parsed.path or "\\" in url
+            or any(c.isspace() for c in url)):
+        raise ValueError("Expected a dedicated HTTPS origin")
+    return url
+
+
+def client_options():
+    key = Path(os.environ["WORKSTATION_MODEL_KEY_FILE"]).read_text().strip()
+    if not key or any(c.isspace() for c in key):
+        raise ValueError("Invalid model credential")
+    return dict(verify=ssl.create_default_context(cafile=os.getenv("WORKSTATION_MODEL_CA")),
+                follow_redirects=False, headers={"Authorization": "Bearer " + key})
+
+
+
 POLL = 15
 STALE = 45
-MAX_CONTEXT = 32768
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}(?:/[A-Za-z0-9][A-Za-z0-9_.-]{0,127})?")
 LOG = logging.getLogger("sage-codex-router")
 
@@ -37,23 +58,23 @@ def discover(doc, seeds):
         if base is None:
             base = replace(seeds["Sage-A1.5"], public_name=name, backend_id="gnd-" + name,
                            display_name=name + " (GenNova-D)", backend_model=name, aliases=(),
-                           max_context_tokens=MAX_CONTEXT, max_active_requests=8)
+                           max_active_requests=8)
         # Seed configuration defines identity, aliases and concurrency only.
         # Project limits can be lower than the engine's declared capability.
         caps = item.get("capabilities") or {}
         if not isinstance(caps, dict):
             continue
-        context = item.get("context_tokens")
-        if context is None:
-            context = item.get("max_model_len")
-        contexts = [v for v in (context, caps.get("context_tokens")) if v is not None]
+        # The engine and the project may both declare limits. Neither can
+        # raise the other limit, even if both top-level fields are present.
+        contexts = [v for v in (item.get("context_tokens"), item.get("max_model_len"),
+                                caps.get("context_tokens")) if v is not None]
         outputs = [v for v in (item.get("max_output_tokens"), caps.get("output_tokens"))
                    if v is not None]
         if (not contexts or item.get("max_output_tokens") is None
                 or any(type(v) is not int or v <= 0 for v in contexts + outputs)):
             continue
-        length = min(MAX_CONTEXT, *contexts)
-        if length <= 512:
+        length = min(contexts)
+        if not 512 < length < 2**53:
             continue
         output = min(16384, length, *outputs)
         concurrency = bounded(item.get("max_active_requests"), base.max_active_requests,
@@ -66,7 +87,8 @@ def discover(doc, seeds):
 
 class Discovery:
     def __init__(self, seeds, publish):
-        if not seeds or any(r.backend_url != BRIDGE for r in seeds) or \
+        self.origin = origin()
+        if not seeds or any(r.backend_url != self.origin for r in seeds) or \
                 "Sage-A1.5" not in {r.public_name for r in seeds}:
             raise ValueError("unexpected Workstation bridge configuration")
         self.seeds = {seed.public_name: seed for seed in seeds}
@@ -76,7 +98,7 @@ class Discovery:
 
     async def refresh(self, client):
         try:
-            res = await client.get(BRIDGE + "/v1/models", timeout=3.0, follow_redirects=False)
+            res = await client.get(self.origin + "/v1/models", timeout=3.0, follow_redirects=False)
             res.raise_for_status()
             models = discover(res.json(), self.seeds)
             self.last_success = time.monotonic()

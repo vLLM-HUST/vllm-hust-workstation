@@ -15,6 +15,24 @@ seed = runpy.run_path(str(HERE / "seed.py"))["seed"]
 
 
 class AutoPublishTest(unittest.TestCase):
+    def test_context_change_requires_exact_operator_approval(self):
+        compare = runpy.run_path(str(HERE / "probe.py"))["compare"]
+        old, new = {"sha":"a"}, {"sha":"b","router":{"port":18196}}
+        def profile(size, output=16384):
+            return (["model"], {"model":[size,output,False,False]}, False)
+        before, after = profile(32768), profile(1048576)
+        policy = self.destination.parent / "context-change.json"
+        compare(new,old,before,before,policy)
+        with self.assertRaises(RuntimeError):
+            compare(new,old,after,before,policy)
+        policy.write_text(json.dumps({"from":"a","to":"b","contexts":{"model":[32768,1048576]}}))
+        compare(new,old,after,before,policy)
+        for target in (profile(65536),profile(8192),profile(1048576,8192)):
+            with self.assertRaises(RuntimeError):
+                compare(new,old,target,before,policy)
+        with self.assertRaises(RuntimeError):
+            compare(dict(new,sha="c"),old,after,before,policy)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

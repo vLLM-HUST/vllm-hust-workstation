@@ -1,4 +1,4 @@
-import hashlib,json,os,secrets,socket,subprocess,sys,tempfile,time
+import ssl,hashlib,json,os,secrets,socket,subprocess,sys,tempfile,time
 from pathlib import Path
 from urllib.request import Request,build_opener,ProxyHandler
 from urllib.error import HTTPError,URLError
@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 client=build_opener(ProxyHandler({}))
 key=secrets.token_hex(32)
+project=secrets.token_hex(32)
 local="http://127.0.0.1:"
 def get(p,auth=False,retries=1):
  for attempt in range(retries):
@@ -28,7 +29,7 @@ def chat(model,text,max_tokens=None,tools=True,thinking=None):
 base="qwen4-35b-a3b"
 sage="Sage-A1.5"
 dynamic="New-Medium"
-items=[dict(id=base,context_tokens=32768,max_model_len=8192,max_output_tokens=32768),
+items=[dict(id=base,context_tokens=1048576,max_output_tokens=393216,capabilities={"output_tokens":None}),
        dict(id=sage,context_tokens=32768,max_model_len=8192,max_output_tokens=16384,capabilities={"output_tokens":16384,"context_tokens":65536}),
        dict(id=dynamic,max_model_len=16384,max_output_tokens=512,capabilities={"output_tokens":1024})]
 wires=[]
@@ -38,26 +39,41 @@ class Mock(BaseHTTPRequestHandler):
   body=json.dumps(doc).encode()
   self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
  def do_GET(self):
-  assert self.path=="/workstation/v1/models"
+  assert self.path=="/v1/models"
+  assert self.headers.get_all("Authorization")==["Bearer "+project]
   self.send_json(dict(object="list",data=items))
  def do_POST(self):
-  assert self.path=="/workstation/v1/responses"
+  assert self.path=="/v1/responses"
+  assert self.headers.get_all("Authorization")==["Bearer "+project]
   data=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
   wires.append(data)
   self.send_json(dict(model=data["model"],object="response",status="completed",output=[
     dict(type="message",role="assistant",content=[dict(type="output_text",text="fixture-ok")])]))
-def verify(mock):
- if mock:
-  server=ThreadingHTTPServer(("127.0.0.1",18187),Mock)
-  Thread(target=server.serve_forever,daemon=True).start()
+def verify():
  for port in (18186,55619):
   with socket.socket() as s:s.bind(("127.0.0.1",port))
  with tempfile.TemporaryDirectory() as folder:
   root=Path(folder)
+  origin="https://127.0.0.1:18187"
+  cert=root/"cert.pem"
+  private=root/"private.pem"
+  subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
+                  "-subj","/CN=localhost","-addext","subjectAltName=IP:127.0.0.1",
+                  "-keyout",str(private),"-out",str(cert)],check=True,stderr=subprocess.PIPE)
+  tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+  tls.load_cert_chain(cert,private)
+  server=ThreadingHTTPServer(("127.0.0.1",18187),Mock)
+  server.socket=tls.wrap_socket(server.socket,server_side=True)
+  Thread(target=server.serve_forever,daemon=True).start()
+  config=json.loads(Path("/candidate/build/deploy/workstation-bridge/routes.example.json").read_bytes())
+  for row in config["models"]:row["backend_url"]=origin
+  (root/"routes.json").write_text(json.dumps(config))
+  (root/"project").write_text(project)
   keyfile=root/"auth.json"
   keyfile.write_text(json.dumps({"keys":[{"key_id":"ws-preview","sha256":hashlib.sha256(key.encode()).hexdigest(),"requests_per_minute":120,"concurrency":2}]}))
   env=dict(os.environ,PYTHONPATH="/candidate/router:/src",PYTHONDONTWRITEBYTECODE="1",
-       SAGE_ROUTER_KEY_CONFIG=str(keyfile),SAGE_ROUTER_ROUTES_CONFIG="/candidate/build/deploy/workstation-bridge/routes.example.json",
+       SAGE_ROUTER_KEY_CONFIG=str(keyfile),SAGE_ROUTER_ROUTES_CONFIG=str(root/"routes.json"),
+       WORKSTATION_MODEL_ORIGIN=origin,WORKSTATION_MODEL_KEY_FILE=str(root/"project"),WORKSTATION_MODEL_CA=str(cert),
        SAGE_ROUTER_TRAFFIC_DB=str(root/"check.db"),SAGE_ROUTER_TRAFFIC_SNAPSHOT=str(root/"check.json"),
        SAGE_LLM_REQUEST_TIMEOUT_SECONDS="-1")
   procs=[subprocess.Popen([sys.executable,"/candidate/build/deploy/workstation-bridge/serve.py","/candidate/router"],env=env)]
@@ -70,18 +86,21 @@ def verify(mock):
    try:get("18186/v1/models")
    except HTTPError as e:assert e.code==401
    else:raise AssertionError("anonymous request accepted")
-   for phase in range(2 if mock else 1):
+   for phase in range(2):
     ui=get("55619/api/models",False,25)
-    raw=get("18187/workstation/v1/models")["data"]
-    wanted={m["id"]:(min(32768,m.get("context_tokens",m["max_model_len"]),m.get("capabilities",{}).get("context_tokens",32768)), min(16384,m["max_output_tokens"],m.get("capabilities",{}).get("output_tokens",32768))) for m in raw}
+    raw=items
+    wanted={}
+    for model in raw:
+     caps=model.get("capabilities") or {}
+     context=min(v for v in (model.get("context_tokens"),model.get("max_model_len"),caps.get("context_tokens")) if v is not None)
+     output=min(16384,context,model["max_output_tokens"])
+     if caps.get("output_tokens") is not None:
+      output=min(output,caps["output_tokens"])
+     wanted[model["id"]]=(context,output)
     actual={k:(v["context"],v["output"]) for k,v in ui["profiles"].items()}
     print("profiles",actual,flush=True)
     assert actual==wanted and ui["engineReady"]
     if base in wanted:assert ui["data"][0]["id"]==base
-    if not mock:
-     if sage in wanted:
-      doc=chat(sage,"只回复数字 7",8,False);print("live Sage status=200 model="+doc["model"],flush=True)
-     break
     with client.open(local+"55619/",timeout=5) as r:html=r.read().decode()
     assert 'title="深度思考：已关闭" aria-pressed="false"' in html
     path=json.loads(Path('/candidate/standalone/BUILD_SOURCE.json').read_text())['browser']
@@ -108,12 +127,13 @@ def verify(mock):
      print("fixture",model,limit[1],"default off; opt-in",model==base,flush=True)
     for model in (base,sage):
      chat(model,"b"*70000)
-     assert wires[-1]["max_output_tokens"]==16384 and wires[-1]["input"][-1]["content"]=="b"*70000
+     assert wires[-1]["max_output_tokens"]==wanted[model][1] and wires[-1]["input"][-1]["content"]=="b"*70000
     print("untruncated requests reach tokenizer owner",flush=True)
     if not phase:
      items[2].update(context_tokens=65536,max_output_tokens=2048,capabilities={"output_tokens":1024})
      time.sleep(16)
    print("PASS",flush=True)
   finally:
+   server.shutdown();server.server_close()
    for p in reversed(procs):p.terminate();p.wait(timeout=10)
-if __name__=="__main__":verify(True)
+if __name__=="__main__":verify()
