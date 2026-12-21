@@ -22,7 +22,7 @@ def inspect(host,item,full=True):
     profiles=doc["profiles"]
     for name in ready:
         p=profiles[name]
-        require(512<p["context"]<=32768 and 0<p["output"]<=min(p["context"],16384),"invalid limits")
+        require(type(p["context"]) is int and 512<p["context"]<2**53 and 0<p["output"]<=min(p["context"],16384),"invalid limits")
     versions=json.loads(get(host,"/api/versions"))
     require(type(versions["available"]) is bool,"provenance response")
     if full:

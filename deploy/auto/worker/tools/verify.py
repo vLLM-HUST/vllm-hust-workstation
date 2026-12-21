@@ -28,7 +28,7 @@ def chat(model,text,max_tokens=None,tools=True,thinking=None):
 base="qwen4-35b-a3b"
 sage="Sage-A1.5"
 dynamic="New-Medium"
-items=[dict(id=base,context_tokens=32768,max_model_len=8192,max_output_tokens=32768),
+items=[dict(id=base,context_tokens=1048576,max_output_tokens=393216),
        dict(id=sage,context_tokens=32768,max_model_len=8192,max_output_tokens=16384,capabilities={"output_tokens":16384,"context_tokens":65536}),
        dict(id=dynamic,max_model_len=16384,max_output_tokens=512,capabilities={"output_tokens":1024})]
 wires=[]
@@ -73,7 +73,12 @@ def verify(mock):
    for phase in range(2 if mock else 1):
     ui=get("55619/api/models",False,25)
     raw=get("18187/workstation/v1/models")["data"]
-    wanted={m["id"]:(min(32768,m.get("context_tokens",m["max_model_len"]),m.get("capabilities",{}).get("context_tokens",32768)), min(16384,m["max_output_tokens"],m.get("capabilities",{}).get("output_tokens",32768))) for m in raw}
+    wanted={}
+    for model in raw:
+     caps=model.get("capabilities") or {}
+     context=min(v for v in (model.get("context_tokens"),model.get("max_model_len"),caps.get("context_tokens")) if v is not None)
+     output=min(16384,context,model["max_output_tokens"],caps.get("output_tokens",16384))
+     wanted[model["id"]]=(context,output)
     actual={k:(v["context"],v["output"]) for k,v in ui["profiles"].items()}
     print("profiles",actual,flush=True)
     assert actual==wanted and ui["engineReady"]
@@ -108,7 +113,7 @@ def verify(mock):
      print("fixture",model,limit[1],"default off; opt-in",model==base,flush=True)
     for model in (base,sage):
      chat(model,"b"*70000)
-     assert wires[-1]["max_output_tokens"]==16384 and wires[-1]["input"][-1]["content"]=="b"*70000
+     assert wires[-1]["max_output_tokens"]==wanted[model][1] and wires[-1]["input"][-1]["content"]=="b"*70000
     print("untruncated requests reach tokenizer owner",flush=True)
     if not phase:
      items[2].update(context_tokens=65536,max_output_tokens=2048,capabilities={"output_tokens":1024})

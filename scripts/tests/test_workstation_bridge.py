@@ -59,6 +59,19 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(options["follow_redirects"])
                 self.assertTrue(options["verify"].check_hostname)
 
+    def test_context_tracks_live_catalogue_and_project_policy(self):
+        routes = {route.public_name: route for route in seeds()}
+        for name in ("Sage-A1.5", "new-model"):
+            for context, restricted, expected in [
+                (1048576, None, 1048576), (1048576, 8192, 8192),
+                (65536, 1048576, 65536), (32768, None, 32768),
+            ]:
+                model = dict(id=name, context_tokens=context, max_output_tokens=393216,
+                             capabilities={"context_tokens": restricted})
+                route, = discovery.discover({"data": [model]}, routes)
+                self.assertEqual(route.max_context_tokens, expected)
+                self.assertEqual(route.max_output_tokens, min(expected, 16384))
+
     def test_limits_and_dynamic_backend(self):
         routes = {route.public_name: route for route in seeds()}
         model = {"id": "new-model", "context_tokens": 65536, "max_output_tokens": 32768}
@@ -68,7 +81,7 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
         ]}, routes)
         self.assertEqual([m.public_name for m in ready], ["Sage-A1.5", "new-model"])
         self.assertEqual([(m.max_context_tokens, m.max_output_tokens) for m in ready],
-                         [(8192, 2048), (32768, 16384)])
+                         [(8192, 2048), (65536, 16384)])
         self.assertEqual(ready[1].backend_model, "new-model")
         self.assertEqual(ready[1].backend_url, discovery.origin())
         with self.assertRaises(ValueError):
