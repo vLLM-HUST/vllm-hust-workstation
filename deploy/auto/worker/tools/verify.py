@@ -28,7 +28,7 @@ def chat(model,text,max_tokens=None,tools=True,thinking=None):
 base="qwen4-35b-a3b"
 sage="Sage-A1.5"
 dynamic="New-Medium"
-items=[dict(id=base,context_tokens=1048576,max_output_tokens=393216),
+items=[dict(id=base,context_tokens=1048576,max_output_tokens=393216,capabilities={"output_tokens":None}),
        dict(id=sage,context_tokens=32768,max_model_len=8192,max_output_tokens=16384,capabilities={"output_tokens":16384,"context_tokens":65536}),
        dict(id=dynamic,max_model_len=16384,max_output_tokens=512,capabilities={"output_tokens":1024})]
 wires=[]
@@ -77,7 +77,9 @@ def verify(mock):
     for model in raw:
      caps=model.get("capabilities") or {}
      context=min(v for v in (model.get("context_tokens"),model.get("max_model_len"),caps.get("context_tokens")) if v is not None)
-     output=min(16384,context,model["max_output_tokens"],caps.get("output_tokens",16384))
+     output=min(16384,context,model["max_output_tokens"])
+     if caps.get("output_tokens") is not None:
+      output=min(output,caps["output_tokens"])
      wanted[model["id"]]=(context,output)
     actual={k:(v["context"],v["output"]) for k,v in ui["profiles"].items()}
     print("profiles",actual,flush=True)

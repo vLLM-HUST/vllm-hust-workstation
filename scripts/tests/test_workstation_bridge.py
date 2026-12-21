@@ -72,6 +72,18 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(route.max_context_tokens, expected)
                 self.assertEqual(route.max_output_tokens, min(expected, 16384))
 
+    def test_catalogue_context_fits_public_profile(self):
+        routes = {route.public_name: route for route in seeds()}
+        for size, expected in [(2**53 - 1, 2**53 - 1), (2**53, None)]:
+            item = dict(id="new", max_model_len=size, max_output_tokens=8192,
+                        capabilities={"output_tokens": None})
+            ready = discovery.discover({"data": [item]}, routes)
+            self.assertEqual([r.max_context_tokens for r in ready],
+                             [] if expected is None else [expected])
+        item["context_tokens"] = 4096
+        route, = discovery.discover({"data": [item]}, routes)
+        self.assertEqual((route.max_context_tokens, route.max_output_tokens), (4096, 4096))
+
     def test_limits_and_dynamic_backend(self):
         routes = {route.public_name: route for route in seeds()}
         model = {"id": "new-model", "context_tokens": 65536, "max_output_tokens": 32768}
