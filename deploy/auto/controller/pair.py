@@ -78,9 +78,13 @@ def digest(path):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 base=Path('/candidate/router')
 root='/root/.local/share/'
+routes=next(x.split(b"=",1)[1].decode() for x in Path("/proc/1/environ").read_bytes().split(bytes([0]))
+            if x.startswith(b"SAGE_ROUTER_ROUTES_CONFIG="))
+if routes not in (str(base/"routes.json"),root+"workstation/config/routes.json"):
+    raise ValueError("unexpected active routes file")
 print(json.dumps(dict(owns=len(owners)==1 and 'socket:['+owners[0]+']' in fds,
     source=digest(root+'gennova-business/ws-rc13/src/sage_control_plane/codex_router.py'),
-    config_sha256=digest(root+'workstation/config/routes.json'),
+    config_sha256=digest(routes),
     artifacts={f:digest(base/f) for f in ('gnd_router.py','model_context.py','ws_discovery.py')})))
 """
 

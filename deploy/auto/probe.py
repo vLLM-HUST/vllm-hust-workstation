@@ -1,4 +1,5 @@
 """Read-only deployment assertions. Never send prompts or use API keys."""
+from pathlib import Path
 import sys, json, hashlib, urllib.request as u
 def require(ok,detail):
     if not ok:raise RuntimeError(detail)
@@ -30,6 +31,22 @@ def inspect(host,item,full=True):
             doc=json.loads(get(host,"/api/"+name))
             require(doc.get("administrator") is False and isinstance(doc["mods" if name=="mod-runtime" else "catalog"],list),"MOD permissions")
     return (ready,{key:[p.get(n) for n in ["context","output","thinking","vision"]] for key,p in profiles.items()},versions["available"])
+def compare(item,old,a,b,approval):
+    if a==b:
+        return
+    require(item.get("router") and a[0]==b[0] and a[2]==b[2] and a[1].keys()==b[1].keys(),
+            "model list or verification state changed")
+    changed={}
+    for name,profile in a[1].items():
+        previous=b[1][name]
+        require(profile[1:]==previous[1:],"non-context capability changed")
+        if profile[0]!=previous[0]:
+            require(profile[0]>previous[0],"context regression")
+            changed[name]=[previous[0],profile[0]]
+    require(changed and approval.is_file() and json.loads(approval.read_bytes())==
+            {"from":old["sha"],"to":item["sha"],"contexts":changed},
+            "unapproved context change")
+
 if __name__=="__main__":
     host,active,prev=sys.argv[1:]
     item=json.loads(active)
@@ -37,5 +54,5 @@ if __name__=="__main__":
     if prev!="-":
         old=json.loads(prev)
         b=inspect("http://127.0.0.1:"+str(old["port"]),old,False)
-        require(a==b,"active and candidate model profiles or verification state differ")
+        compare(item,old,a,b,Path(__file__).with_name("context-change.json"))
     print("probes passed",host,item["build"],len(a[0]),"models")
