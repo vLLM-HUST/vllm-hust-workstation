@@ -65,10 +65,10 @@ def discover(doc, seeds):
         caps = item.get("capabilities") or {}
         if not isinstance(caps, dict):
             continue
-        context = item.get("context_tokens")
-        if context is None:
-            context = item.get("max_model_len")
-        contexts = [v for v in (context, caps.get("context_tokens")) if v is not None]
+        # The engine and the project may both declare limits. Neither can
+        # raise the other limit, even if both top-level fields are present.
+        contexts = [v for v in (item.get("context_tokens"), item.get("max_model_len"),
+                                caps.get("context_tokens")) if v is not None]
         outputs = [v for v in (item.get("max_output_tokens"), caps.get("output_tokens"))
                    if v is not None]
         if (not contexts or item.get("max_output_tokens") is None
