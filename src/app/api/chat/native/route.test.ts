@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
-const metrics = vi.hoisted(()=>({beginChatRequest:vi.fn(),finishChatRequest:vi.fn(),
+const metrics = vi.hoisted(()=>({beginChatRequest:vi.fn(),beginNativeSample:vi.fn(()=>sample),finishChatRequest:vi.fn(),
   recordApiRequest:vi.fn(),recordUpstreamRequest:vi.fn(),recordFirstToken:vi.fn()}));
+const sample=vi.fn();
 vi.mock("@/lib/metrics",()=>metrics);
 vi.mock("@/lib/config",()=>({SERVER_CONFIG:{baseUrl:"http://router.invalid"}}));
 vi.mock("@/lib/runtimeSecret",()=>({getServerApiKey:()=>"server-only"}));
@@ -46,6 +47,7 @@ it.each([false,true])("measures first generated data only, thinking=%s",async th
   expect(text).toContain('"completion_tokens":2');
   expect(text).toContain('[DONE]');
   expect(metrics.recordFirstToken).toHaveBeenCalledExactlyOnceWith(thinking,0.3);
+  expect(sample).toHaveBeenCalledExactlyOnceWith(true,300,thinking?400:300,{prompt_tokens:4,completion_tokens:2});
   expect(metrics.finishChatRequest).toHaveBeenCalledOnce();
 });
 it("rejects reasoning when disabled and does not retry",async()=>{
@@ -57,6 +59,7 @@ it("rejects reasoning when disabled and does not retry",async()=>{
 it("does not turn an interrupted response into a success",async()=>{
   mock([chunk({content:"partial"})]);
   await expect((await ask()).text()).rejects.toThrow(/interrupted/);
+  expect(sample).toHaveBeenCalledExactlyOnceWith(false,100,100,undefined);
 });
 it("rejects unsupported client options before dispatch",async()=>{
   const f=mock([]);

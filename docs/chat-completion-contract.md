@@ -17,3 +17,9 @@ Responses 内层 `response.status` 和 `incomplete_details.reason` 优先于外�
 首个非空 reasoning_content、reasoning 或 content 所在的 SSE 数据到达路由客户端后，发送一次 timing 事件，包含 ttft_ms、first（reasoning 或 content）和 thinking。TTFT 从发起原生请求算起，包含本地路由、排队、预填充和传输，精度受流式分块影响。排除角色、空帧、心跳、用量和终止事件。按模式在既有 Prometheus 注册表记录 gennova_native_chat_time_to_first_token_seconds。未收到有效内容不产生样本。外发流只包含计时、正文、终态和用量。禁止将思考文本和原始响应透传给访问者。
 
 回退时先撤下官网新入口，再切回上一 Web 槽位。无需更改模型、上游路由或其项目凭据。
+
+### Public dashboard
+
+On the single active web process set WORKSTATION_DASHBOARD_SITE to the verified four-digit site only after checking router and model ownership. The existing /metrics endpoint exports gennova_native_chat_window_* gauges in one scrape. Remove the setting if ownership changes or traffic is spread across processes. Do not sum overlapping scrapes or include general Workstation traffic. Validate both thinking modes through the public stream and compare two consecutive samples after every promotion.
+
+The rolling 300 second window includes accepted native requests by finish second. Interruptions, errors and length limits count against success. Only complete visible stop responses contribute first-token times and reported token counts. TPOT uses each timed stream's first-to-last generated delta interval divided by completion tokens minus one, excluding single-token and fully coalesced responses. Timing includes reasoning. Suppress throughput if any successful usage is missing. The process start of measurement, oldest dispatch and scrape time allow downstream rejection of mixed or partial windows. No text, client identifiers or credentials enter the aggregates.

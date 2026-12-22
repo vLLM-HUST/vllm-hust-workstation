@@ -1,10 +1,10 @@
 import { SERVER_CONFIG } from "@/lib/config";
 import { getServerApiKey } from "@/lib/runtimeSecret";
 import { extractChatTextFields } from "@/lib/chatStream";
-import { beginChatRequest, finishChatRequest, recordApiRequest, recordUpstreamRequest, recordFirstToken } from "@/lib/metrics";
+import { nativeModel as model } from "@/lib/nativeWindow";
+import { beginNativeSample, beginChatRequest, finishChatRequest, recordApiRequest, recordUpstreamRequest, recordFirstToken } from "@/lib/metrics";
 
 export const runtime = "nodejs";
-const model = "DeepSeek-V4.1-Flash-1214-W8A8";
 const route = "/api/chat/native";
 const target = "/v1/chat/completions";
 const headers = { "Cache-Control": "no-store, no-transform" };
@@ -47,14 +47,17 @@ export async function POST(req: Request) {
     headers: { "Content-Type":"application/json", "Accept":"text/event-stream",
       Authorization: "Bearer " + getServerApiKey() } };
   beginChatRequest();
+  const sample = beginNativeSample();
   const start = performance.now();
   const elapsed = () => (performance.now() - start) / 1000;
   let finished = false;
-  function finish(status: number, tokens = 0) {
+  let ttft: number | undefined, last: number | undefined;
+  function finish(status: number, usage?: {prompt_tokens:number;completion_tokens:number}) {
     if (finished) return;
     finished = true;
     const durationSeconds = elapsed();
-    finishChatRequest({ model, durationSeconds, approxTokens: tokens, status: status === 200 ? "completed" : "failed" });
+    sample(status === 200, ttft, last, usage);
+    finishChatRequest({ model, durationSeconds, approxTokens: usage?.completion_tokens ?? 0, status: status === 200 ? "completed" : "failed" });
     recordApiRequest(route, "POST", status, durationSeconds);
     upstreamAbort.abort();
   }
@@ -73,7 +76,7 @@ export async function POST(req: Request) {
         const encoder = new TextEncoder(), decoder = new TextDecoder("utf-8", {fatal:true});
         const send = (data: unknown) => controller.enqueue(encoder.encode("data: " + JSON.stringify(data) + "\n\n"));
         let pending = "", bytes = 0, visible = false, done = false;
-        let stop: "stop" | "length" | undefined, ttft: number | undefined;
+        let stop: "stop" | "length" | undefined;
         let usage: {prompt_tokens:number;completion_tokens:number} | undefined;
         try {
           while (!done) {
@@ -104,8 +107,9 @@ export async function POST(req: Request) {
               if (reasoning && !thinking) throw Error();
               // Ignore HTTP headers, SSE comments, role-only events and empty deltas.
               // Timestamp at the router client, before parsing or sending website data.
-              if (ttft === undefined && (content || reasoning)) {
-                ttft = Math.round(received * 1000000) / 1000;
+              if (content || reasoning) last = Math.round(received * 1000000) / 1000;
+              if (ttft === undefined && last !== undefined) {
+                ttft = last;
                 recordFirstToken(thinking, received);
                 send({ timing:{ttft_ms:ttft,first:reasoning ? "reasoning" : "content",thinking} });
               }
@@ -123,7 +127,7 @@ export async function POST(req: Request) {
           send({model,choices:[{delta:{},finish_reason:stop}],usage});
           controller.enqueue(encoder.encode("data: [DONE]\n\n"));
           controller.close();
-          finish(stop === "stop" ? 200 : 422, usage?.completion_tokens);
+          finish(stop === "stop" ? 200 : 422, usage);
         } catch {
           if (!finished) {
             finish(req.signal.aborted ? 499 : 502);
