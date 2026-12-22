@@ -13,6 +13,7 @@ type MetricsStore = {
   apiRequestDurationSeconds: Histogram<"route" | "method">;
   upstreamRequestDurationSeconds: Histogram<"route" | "upstream" | "status_class">;
   activeChatRequests: Gauge;
+  nativeFirstToken: Histogram<"mode">;
   chatStreamDurationSeconds: Histogram<"model">;
   chatApproxTokensTotal: Counter<"model">;
   workstationInfo: Gauge<"model" | "backend">;
@@ -66,6 +67,13 @@ function createMetricsStore(): MetricsStore {
     activeChatRequests: new Gauge({
       name: "vllm_hust_workstation_active_chat_requests",
       help: "Current number of in-flight chat streaming requests.",
+      registers: [registry],
+    }),
+    nativeFirstToken: new Histogram({
+      name: "gennova_native_chat_time_to_first_token_seconds",
+      help: "Router request to first nonempty generated reasoning or content delta.",
+      labelNames: ["mode"],
+      buckets: [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60],
       registers: [registry],
     }),
     chatStreamDurationSeconds: new Histogram({
@@ -210,4 +218,8 @@ export async function getPrometheusMetrics(): Promise<{ contentType: string; bod
     contentType: metrics.registry.contentType,
     body: await metrics.registry.metrics(),
   };
+}
+
+export function recordFirstToken(thinking: boolean, seconds: number): void {
+  getMetricsStore().nativeFirstToken.observe({mode: thinking ? "thinking" : "direct"}, seconds);
 }

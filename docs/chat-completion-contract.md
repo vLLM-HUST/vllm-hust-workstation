@@ -9,3 +9,11 @@ Responses 内层 `response.status` 和 `incomplete_details.reason` 优先于外�
 网页完成要求：非空最终正文、正常 stop 和流结束标记均存在。只有思考、额度耗尽、过滤、异常中断、缺失终态及主动停止分别显示说明，保留已收到的部分正文；思考只在独立默认折叠区保留，不填进正文或后续对话历史。页面字符数不是 token 用量；显示的 token 数仅取自上游 usage，并注明包含思考。HTTP 200 表示流已建立，不代表问答成功。
 
 发布只需替换 Workstation standalone 产物与其默认预算配置，无需重启推理引擎或路由器。保留旧产物、活动符号链接目标和服务端私有环境备份；回滚应用链接与原预算配置后仅重启工作台。修复验收必须使用真实网页默认操作，不用请求拦截或模拟响应替代。
+
+## 官网纯文本流
+
+官网固定模型的 POST /api/chat/native 使用同一服务端凭据、Workstation 路由和生产配额，单次派发到 /v1/chat/completions。原 /api/chat 及其 Responses 约定保持不变。只接受 1214 W8A8、stream=true、max_output_tokens=2048，enable_thinking 缺省为 false。禁止将旧站 /v1/responses 当作降级路径，关闭时若收到推理字段应中断。
+
+首个非空 reasoning_content、reasoning 或 content 所在的 SSE 数据到达路由客户端后，发送一次 timing 事件，包含 ttft_ms、first（reasoning 或 content）和 thinking。TTFT 从发起原生请求算起，包含本地路由、排队、预填充和传输，精度受流式分块影响。排除角色、空帧、心跳、用量和终止事件。按模式在既有 Prometheus 注册表记录 gennova_native_chat_time_to_first_token_seconds。未收到有效内容不产生样本。外发流只包含计时、正文、终态和用量。禁止将思考文本和原始响应透传给访问者。
+
+回退时先撤下官网新入口，再切回上一 Web 槽位。无需更改模型、上游路由或其项目凭据。
