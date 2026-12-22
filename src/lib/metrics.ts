@@ -1,3 +1,4 @@
+import { NativeWindow } from "./nativeWindow";
 import {
   collectDefaultMetrics,
   Counter,
@@ -8,6 +9,7 @@ import {
 import { DEFAULT_MODEL_ID } from "@/lib/config";
 
 type MetricsStore = {
+  native: NativeWindow;
   registry: Registry;
   apiRequestsTotal: Counter<"route" | "method" | "status">;
   apiRequestDurationSeconds: Histogram<"route" | "method">;
@@ -44,6 +46,7 @@ function createMetricsStore(): MetricsStore {
 
   return {
     registry,
+    native: new NativeWindow(),
     apiRequestsTotal: new Counter({
       name: "vllm_hust_workstation_api_requests_total",
       help: "Total number of workstation API requests handled.",
@@ -216,10 +219,14 @@ export async function getPrometheusMetrics(): Promise<{ contentType: string; bod
   const metrics = getMetricsStore();
   return {
     contentType: metrics.registry.contentType,
-    body: await metrics.registry.metrics(),
+    body: (await metrics.registry.metrics()) + metrics.native.prometheus(process.env.WORKSTATION_DASHBOARD_SITE),
   };
 }
 
 export function recordFirstToken(thinking: boolean, seconds: number): void {
   getMetricsStore().nativeFirstToken.observe({mode: thinking ? "thinking" : "direct"}, seconds);
+}
+
+export function beginNativeSample() {
+  return getMetricsStore().native.begin();
 }
