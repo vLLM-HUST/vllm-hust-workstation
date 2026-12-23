@@ -9,7 +9,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 BASE = "fd03843ce2a815050b2c8edf0a3e0fd6b414f3f21e170f3e7c2a0eeef46f7524"
-ROUTER = "6fc2a5c548f7adae92f888e67055edab7173ab6412da358b8052dacc21ff6d8b"
+ROUTER = "4c6fb5fee05958002b74166d264e68f57464af072d590d913f20305f7d2da679"
 
 
 def build(source: Path, destination: Path) -> None:
