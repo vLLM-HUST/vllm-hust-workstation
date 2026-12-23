@@ -67,3 +67,35 @@ it("rejects unsupported client options before dispatch",async()=>{
     expect((await ask(bad)).status).toBe(400);
   expect(f).not.toHaveBeenCalled();
 });
+it("drains the HTTP response after DONE without aborting the connection",async()=>{
+  let drained=false;
+  const cancelled=vi.fn();
+  const f=vi.fn<(url:string,opts:RequestInit)=>Promise<Response>>(async()=>{
+    const stream=new ReadableStream<Uint8Array>({
+      start(c){c.enqueue(new TextEncoder().encode(chunk({content:"ok"})+stop));},
+      pull(c){drained=true;c.close();},
+      cancel:cancelled,
+    },{highWaterMark:0});
+    return new Response(stream,{headers:{"Content-Type":"text/event-stream"}});
+  });
+  vi.stubGlobal("fetch",f);
+  expect(await (await ask()).text()).toContain("[DONE]");
+  expect(drained).toBe(true);
+  expect(cancelled).not.toHaveBeenCalled();
+  expect(f.mock.calls[0][1].signal?.aborted).toBe(false);
+});
+it("still aborts a genuinely cancelled upstream",async()=>{
+  const cancel=vi.fn();
+  const f=vi.fn<(url:string,opts:RequestInit)=>Promise<Response>>(async()=>new Response(
+    new ReadableStream({cancel}),{headers:{"Content-Type":"text/event-stream"}}));
+  vi.stubGlobal("fetch",f);
+  await (await ask()).body!.cancel();
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(f.mock.calls[0][1].signal?.aborted).toBe(true);
+  expect(metrics.finishChatRequest).toHaveBeenCalledOnce();
+});
+it("rejects extra data arriving after the terminal event",async()=>{
+  mock([chunk({content:"first"})+stop,chunk({content:"after"})]);
+  await expect((await ask()).text()).rejects.toThrow(/interrupted/);
+  expect(sample).toHaveBeenCalledExactlyOnceWith(false,100,100,undefined);
+});

@@ -59,7 +59,7 @@ export async function POST(req: Request) {
     sample(status === 200, ttft, last, usage);
     finishChatRequest({ model, durationSeconds, approxTokens: usage?.completion_tokens ?? 0, status: status === 200 ? "completed" : "failed" });
     recordApiRequest(route, "POST", status, durationSeconds);
-    upstreamAbort.abort();
+    if (status !== 200 && status !== 422) upstreamAbort.abort();
   }
   try {
     const response = await fetch(SERVER_CONFIG.baseUrl + target, options);
@@ -125,6 +125,20 @@ export async function POST(req: Request) {
             }
           }
           if (!stop || ttft === undefined || (stop === "stop" && !visible)) throw Error();
+          // DONE terminates SSE, not necessarily HTTP. Let the authenticated
+          // router close its response before a downstream client can disconnect.
+          // A broken transport must not hold the connection until the full deadline.
+          const drain = setTimeout(() => upstreamAbort.abort(), 1500);
+          try {
+            if (pending.trim()) throw Error();
+            for (;;) {
+              const tail = await reader.read();
+              if (tail.done) break;
+              if ((bytes += tail.value.byteLength) > 2097152 ||
+                  decoder.decode(tail.value, {stream:true}).trim()) throw Error();
+            }
+            if (decoder.decode().trim() || finished) throw Error();
+          } finally { clearTimeout(drain); }
           send({model,choices:[{delta:{},finish_reason:stop}],usage});
           controller.enqueue(encoder.encode("data: [DONE]\n\n"));
           controller.close();
@@ -134,7 +148,7 @@ export async function POST(req: Request) {
             finish(req.signal.aborted ? 499 : 502);
             controller.error(new Error("Generation interrupted"));
           }
-        } finally { await reader.cancel().catch(()=>{}); }
+        } finally { reader.releaseLock(); }
       },
       cancel() { finish(499); return reader.cancel().catch(()=>{}); },
     });
