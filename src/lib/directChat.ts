@@ -5,10 +5,16 @@ import type { buildResponsesRequest } from "./chatRequest";
 const supported = new Set(["model","messages","stream","max_tokens","max_output_tokens",
   "web_search","context_memo","enable_thinking","temperature","top_p"]);
 
+// The 9460 native Chat path has independent capability checks. The shared
+// Responses bridge advertises its own, narrower policy in /v1/models.
+export function usesNativeChat(model: string) {
+  return process.env.WORKSTATION_DASHBOARD_SITE === "9460" && model === nativeModel;
+}
+
 // Use the already validated budget and post-search messages. Never retry an
 // accepted generation on another protocol. Retain Responses for its own options.
 export function directChat(body: Record<string, unknown>, req: ReturnType<typeof buildResponsesRequest>) {
-  if (process.env.WORKSTATION_DASHBOARD_SITE !== "9460" || req.model !== nativeModel ||
+  if (!usesNativeChat(req.model) ||
       !Object.keys(body).every(k => supported.has(k)) || !req.input.length ||
       !req.input.every(m => record(m) && typeof m.role === "string" && ["user","system","assistant"].includes(m.role) &&
         typeof m.content === "string" && Object.keys(m).every(k=>k==="role" || k==="content"))) return null;
@@ -28,6 +34,8 @@ export class DirectAnswer {
   private finish = "";
   private usage?: {prompt_tokens:number;completion_tokens:number;total_tokens:number};
   private done = false;
+  private observedReasoning = false;
+  get reasoningStarted() { return this.observedReasoning; }
   constructor(private thinking:boolean) {}
 
   push(item:unknown, stream=true) {
@@ -46,6 +54,7 @@ export class DirectAnswer {
     if (this.finish || !record(choice)) throw Error("Unexpected choice");
     const {content,reasoning}=extractChatTextFields(stream ? choice.delta : choice.message);
     if (reasoning && !this.thinking) throw Error("Unexpected thinking");
+    if (reasoning.trim()) this.observedReasoning = true;
     if (choice.finish_reason != null) {
       const reason=choice.finish_reason;
       if (reason !== "stop" && reason !== "length" && reason !== "content_filter") throw Error("Invalid finish");

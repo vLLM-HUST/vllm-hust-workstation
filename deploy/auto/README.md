@@ -135,3 +135,11 @@ python3 scripts/probe_model_switch.py --origin "$ORIGIN" --idle-check "$IDLE" --
 Follow [the Workstation inference checks](../../.agents/skills/workstation-inference/SKILL.md).
 Production browser chat, summary, research completions and advisory calls use the dedicated HTTPS endpoint.
 Keep server-side project authentication, quotas and source tagging. Other deployments stay same-origin.
+
+### 9460 原生 Chat 的思考能力变更
+
+仅在人工确认对应版本和切流后操作。先分别在两条 Chat 入口用实际推理核实模型支持深度思考。对照旧版和候选的模型、路由、预算、视觉能力和核验状态。9460 专用路由不变时，可单独批准 DeepSeek-V4.1-Flash-1214-W8A8 从文本模式变为可选思考。其他模型、方向、能力和预算改动不在此许可内。
+
+先独立审核 probe.py，并在控制节点和 switch 上核对已安装的副本及摘要。控制脚本不能从待发布应用动态加载。构建完成后，从现役记录与已验证回执提取两份完整提交和两个构建号。在 switch 的 control 目录独占创建 native-thinking-change.json，权限 0600，仅包含 from、to、model、fromBuild、toBuild 五个字段，分别是旧提交、新提交、完整模型名、旧构建号、新构建号。已有文件时先确认所有者和发布状态。审批后执行受管发布，确认或回退后仅删除本次授权。不得关闭模式检查或修改线上回执。
+
+验收须等待页面完成模型发现，再查开关和真实流。复核新页面关闭、手动打开、再次关闭及刷新后关闭。开启时只允许返回思考状态信号，禁止导出原始推理。若服务声明与实测冲突，保留原槽并查明原因。

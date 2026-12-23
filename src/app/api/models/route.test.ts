@@ -54,3 +54,25 @@ describe("model discovery", () => {
     expect(data.engineReady).toBe(true);
   });
 });
+
+describe("native Chat discovery", () => {
+  const id = "DeepSeek-V4.1-Flash-1214-W8A8";
+  it.each([
+    ["9460", "", true],
+    ["9470", "", false],
+    ["9460", JSON.stringify({[id]:{thinking:false}}), false],
+  ] as const)("uses the serving transport on %s and respects overrides %s", async (site, config, thinking) => {
+    vi.stubEnv("WORKSTATION_UNIFIED_ROUTER_MODE", "true");
+    vi.stubEnv("WORKSTATION_DASHBOARD_SITE", site);
+    vi.stubEnv("WORKSTATION_CHAT_PROFILES", config);
+    const legacy = {thinking:false, vision:false, context:1048576, output:393216};
+    upstream.fetchUpstreamModels.mockResolvedValue({
+      reachable:true, status:200, durationSeconds:0.01, ids:[id,"other"],
+      profiles:{[id]:legacy, other:legacy}
+    });
+    const data = await (await GET()).json();
+    expect(data.profiles[id]).toMatchObject({...legacy, thinking});
+    expect(data.profiles.other).toMatchObject({...legacy, thinking:false});
+    expect(legacy.thinking).toBe(false);
+  });
+});

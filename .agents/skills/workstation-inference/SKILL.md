@@ -14,3 +14,9 @@ Check the active Workstation model and Dashboard attribution before accepting th
 Keep independent deployments same-origin and run the URL tests to prevent accidental transmission from previews.
 
 On 9460 use the cluster release operator. Confirm the approved main revision and its successful push CI, fetch the locked dependency on the cluster and build in isolation. Verify the receipt, serving identity, rollback slot, public readback and dry run before separate approval for promotion. Do not rely on a desktop archive, SSH agent, local proxy, local scheduler or a persistent laptop session. Keep the release operator independent of the candidate sources. Check the origin and destination of forwarding connections before attributing a live dependency to a workstation.
+
+## Thinking opt-in
+
+On the 9460 shared site, compare the hydrated /api/models profile with the actual Chat transport. The legacy Responses router has a narrower capability list. For DeepSeek-V4.1-Flash-1214-W8A8 verify native Chat, preserve explicit operator restrictions and do not broaden the rule to other sites or models. Follow deploy/auto/README.md for an approved profile change. A change in capabilities requires an explicit comparison and deployment receipt.
+
+On the public domain start with a clean page and a returning browser with an old enabled preference. Require the switch to be visible and off after model discovery. Send off, on, then off again. Match each request's enable_thinking flag to actual upstream evidence. Only a reasoning frame can produce the native SSE thinking comment. Reject raw reasoning in the body, history or UI. Check final answers, usage, stop and recovery separately. Validate the website's timing.first and timing.thinking independently. A disabled or missing switch on a verified native route fails acceptance.

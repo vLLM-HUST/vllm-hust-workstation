@@ -12,7 +12,7 @@ import { NextRequest } from "next/server";
 import type { SearchResult } from "@/types";
 import { ChatSseDecoder, classifyCompletion } from "@/lib/chatStream";
 import { memoText } from "@/lib/comparison";
-import { directChat, DirectAnswer } from "@/lib/directChat";
+import { directChat, DirectAnswer, usesNativeChat } from "@/lib/directChat";
 import { buildResponsesRequest } from "@/lib/chatRequest";
 import {
   extractResponsesStreamDelta,
@@ -93,6 +93,11 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: (error as Error).message }, { status: 400 });
   }
   const direct = directChat(body, upstreamBody);
+  // Do not silently change an explicit opt-in into a plain Responses request.
+  if (!direct && usesNativeChat(upstreamBody.model) && body.enable_thinking === true &&
+      !upstreamBody.chat_template_kwargs.enable_thinking) {
+    return Response.json({error:"当前请求选项不支持深度思考，请使用普通文本对话。"}, {status:400});
+  }
   const answer = direct && new DirectAnswer(direct.chat_template_kwargs.enable_thinking);
   const target = direct ? "/workstation/v1/chat/completions" : "/v1/responses";
   const upstream = SERVER_CONFIG.baseUrl + target;
@@ -270,8 +275,14 @@ export async function POST(req: NextRequest) {
               continue;
             }
             if (hasResponsesReasoning(event.payload)) thinkingFilter.acceptStructuredReasoning();
+            const started = answer && answer.reasoningStarted;
             const delta = answer ? { content: answer.push(event.payload), reasoning: "" }
               : extractResponsesStreamDelta(event.payload);
+            // A single SSE comment confirms a real reasoning frame without
+            // sending the private text or counting it as visible output.
+            if (answer && !started && answer.reasoningStarted) {
+              controller.enqueue(encoder.encode(": thinking\n\n"));
+            }
             if (!delta.content && !delta.reasoning) continue;
             if (terminal) throw new Error("text after upstream terminal event");
             if (delta.reasoning) thinkingFilter.acceptStructuredReasoning();

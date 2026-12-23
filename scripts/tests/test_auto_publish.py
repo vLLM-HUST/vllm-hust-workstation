@@ -61,6 +61,33 @@ class AutoPublishTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             compare(dict(new,sha="c"),old,after,before,policy)
 
+    def test_thinking_approval_is_bound_to_one_model_build_pair(self):
+        compare = runpy.run_path(str(HERE / "probe.py"))["compare"]
+        model = "DeepSeek-V4.1-Flash-1214-W8A8"
+        router = {"port":18186}
+        old = dict(sha="a"*40,build="first",router=router)
+        new = dict(sha="b"*40,build="second",router=router)
+        policy = self.destination.parent / "context-change.json"
+        grant = policy.with_name("native-thinking-change.json")
+        def profile(thinking, vision=False, output=1024, name=model):
+            return ([name], {name:[32768,output,thinking,vision]}, False)
+        before,after = profile(False),profile(True)
+        with self.assertRaises(RuntimeError):
+            compare(new,old,after,before,policy)
+        grant.write_text(json.dumps({"from":old["sha"],"to":new["sha"],"model":model,
+                                     "fromBuild":"first","toBuild":"second"}))
+        compare(new,old,after,before,policy)
+        for item in (dict(new,sha="c"*40), dict(new,build="other"), dict(new,router={"port":18196})):
+            with self.assertRaises(RuntimeError):
+                compare(item,old,after,before,policy)
+        for a,b in [(before,after),(profile(True,True),before),(profile(True,output=4096),before),
+                    (profile(True,name="other"),profile(False,name="other"))]:
+            with self.assertRaises(RuntimeError):
+                compare(new,old,a,b,policy)
+        grant.unlink()
+        with self.assertRaises(RuntimeError):
+            compare(new,old,after,before,policy)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

@@ -45,6 +45,21 @@ def compare(item,old,a,b,approval):
         return
     require(item.get("router") and a[0]==b[0] and a[2]==b[2] and a[1].keys()==b[1].keys(),
             "model list or verification state changed")
+    # One reviewed transition from the legacy Responses flag to native Chat.
+    # Never authorize a router, budget, vision, other model or reverse change.
+    model = "DeepSeek-V4.1-Flash-1214-W8A8"
+    if a[0] == [model] and a[1][model][2] is True and b[1][model][2] is False:
+        import re
+        policy = approval.with_name("native-thinking-change.json")
+        expected = {"from":old["sha"],"to":item["sha"],"model":model,
+                    "fromBuild":old["build"],"toBuild":item["build"]}
+        require(item["router"] == old.get("router") and item["router"].get("port") == 18186
+                and item["sha"] != old["sha"] and all(re.fullmatch("[0-9a-f]{40}",x["sha"]) for x in (item,old))
+                and a[1].keys() == {model} and a[1][model][:2] == b[1][model][:2]
+                and a[1][model][3] is False and b[1][model][3] is False
+                and policy.is_file() and not policy.is_symlink()
+                and json.loads(policy.read_bytes()) == expected, "unapproved native thinking change")
+        return
     changed={}
     outputs={}
     for name,profile in a[1].items():
