@@ -76,7 +76,7 @@
 +                    {"id": model, "object": "model", "owned_by": "vllm-hust",
 +                     "max_model_len": MODEL_ROUTES[model].max_context_tokens,
 +                     "max_output_tokens": MODEL_ROUTES[model].max_output_tokens,
-+                     "supports_thinking": model in {"qwen4-35b-a3b", "DeepSeek-V4.1-Flash-1214-W8A8"},
++                     "supports_thinking": model == "qwen4-35b-a3b",
 +                     "supports_vision": False,
 +                     "max_active_requests": MODEL_ROUTES[model].max_active_requests}
                      for model in LISTED_MODELS
