@@ -129,3 +129,9 @@ python3 scripts/probe_model_switch.py --origin "$ORIGIN" --idle-check "$IDLE" --
 在工作节点的 app/workstation 下预建 mod-library、mod-runtime 两个独立私有目录，属主与 Web 相同，权限 0700。目录分别用于制品和运行记录，与流量数据分开。对已渲染模板执行 `python3 deploy/auto/mod_storage.py template.json > template.next.json`。复核差异仅包含两个只读挂载、对应路径和 WORKSTATION_MOD_ACCESS=read-only。备份原模板，在无发布任务时原子替换模板供下一候选使用。配置不涉及控制程序、现役 Pod 或路由。回退时恢复原模板和上一 Web 槽，保留两个目录，按同一时间点分别从可信备份恢复后重新核验身份。
 
 验收 /api/mods 返回 storageReady 和 storageReadOnly 均为 true，管理员写入也应被拒绝。未登记目标时 /api/mod-runtime 仍关闭准备和应用。不得以目录可读代替已安装、运行生效或效果验收。禁止给待审核任务或共享服务配置可写挂载。
+
+### Browser inference
+
+Follow [the Workstation inference checks](../../.agents/skills/workstation-inference/SKILL.md).
+Production browser chat, summary, research completions and advisory calls use the dedicated HTTPS endpoint.
+Keep server-side project authentication, quotas and source tagging. Other deployments stay same-origin.
