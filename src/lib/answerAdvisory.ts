@@ -1,3 +1,4 @@
+import { inferenceUrl } from "@/lib/inferenceUrl";
 /** Side-channel metadata only. Never merge it into content, reasoning or history. */
 export interface AdvisoryReport {
   version: 1;
@@ -46,7 +47,7 @@ export function validateAdvisoryReport(value: unknown, answer: string): Advisory
 
 export async function requestAnswerAdvisory(question: string, answer: string): Promise<AnswerAdvisory> {
   try {
-    const response = await fetch("/api/advisory", {
+    const response = await fetch(inferenceUrl("/api/advisory"), { credentials: "omit",
       method: "POST", redirect: "error", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question, answer }), signal: AbortSignal.timeout(8000),
     });

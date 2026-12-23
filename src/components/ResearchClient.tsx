@@ -1,4 +1,5 @@
 "use client";
+import { inferenceUrl } from "@/lib/inferenceUrl";
 import { modelChoiceLabel } from "@/lib/modelDisplay";
 import SectionHeader from "./SectionHeader";
 import { FlaskConical, KeyRound } from "lucide-react";
@@ -96,7 +97,7 @@ export default function ResearchClient() {
     const started = performance.now();
     try {
       const input = payload();
-      const response = await fetch("/v1/completions", { method: "POST", headers: {
+      const response = await fetch(inferenceUrl("/v1/completions"), { credentials: "omit",  method: "POST", headers: {
         Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify(input), signal: abort.current.signal, redirect: "error", cache: "no-store" });
       if (!response.ok) throw new Error(`原始接口 HTTP ${response.status}，没有切换模型或聊天接口。`);

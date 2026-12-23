@@ -1,4 +1,5 @@
 "use client";
+import { inferenceUrl } from "@/lib/inferenceUrl";
 import { usePathname } from "next/navigation";
 import HardwareDetails from "./HardwareDetails";
 
@@ -443,7 +444,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
             const history = path.filter(m => m.role !== "system").map(asInput);
             if (instruction) history.unshift({role:"system",content:instruction});
 
-            const res = await fetch("/api/chat", {
+            const res = await fetch(inferenceUrl("/api/chat"), { credentials: "omit", redirect: "error",
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ messages: history, context_memo: memo, model, stream: true, web_search: webSearch, enable_thinking: think, max_tokens: profiles[model]?.output }),

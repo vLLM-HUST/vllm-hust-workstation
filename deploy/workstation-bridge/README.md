@@ -64,3 +64,9 @@ exec python "$RELEASE/serve.py" "$RELEASE/router"
 仅在配套的专用回环路由使用此映射。9460 的 Web 实例设置 WORKSTATION_DASHBOARD_SITE=9460。官网仍走 /v1/chat/completions，Workstation 的 DeepSeek-V4.1-Flash-1214-W8A8 普通文本请求走内部路径 /workstation/v1/chat/completions。两者均直调同一个 /v1/chat/completions，默认关闭思考。Workstation 带工具、图片或 Responses 专属字段的请求及其他模型保留 /v1/responses。内部路径仅由服务端选择，鉴权、准入与额度跟随规范化后的协议。不要把回环端口暴露给浏览器。统计的是入口，不证明访问者身份。两者沿用专用项目和服务端每次生成的随机 trace。上游 Idempotency-Key 分别使用 web. 和 ws. 前缀，禁止转发外部提供的标识，不重试推理。直连项目不能借用前缀归为网站。
 
 升级先按配套发布流程在独立路由和备用 Web 槽位核对摘要、监听归属和原配置。用两条真实对话验证两次 Chat 在同一账本各新增一条对应入口记录，核对首段正文、思考开关、用量与结束标志，再用直连带同名标记的请求验证隔离。核对 Dashboard 的来源合计、空窗最后受理时间与统一推理网关 4xx。未识别的旧共享请求保留未确认。若来源缺失、重复、协议映射改变或延迟异常，恢复先前配套槽位，不改账本。
+
+### Browser inference
+
+Follow [the Workstation inference checks](../../.agents/skills/workstation-inference/SKILL.md).
+Production browser chat, summary, research completions and advisory calls use the dedicated HTTPS endpoint.
+Keep server-side project authentication, quotas and source tagging. Other deployments stay same-origin.
