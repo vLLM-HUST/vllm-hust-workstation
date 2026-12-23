@@ -12,6 +12,7 @@ import { NextRequest } from "next/server";
 import type { SearchResult } from "@/types";
 import { ChatSseDecoder, classifyCompletion } from "@/lib/chatStream";
 import { memoText } from "@/lib/comparison";
+import { directChat, DirectAnswer } from "@/lib/directChat";
 import { buildResponsesRequest } from "@/lib/chatRequest";
 import {
   extractResponsesStreamDelta,
@@ -85,13 +86,16 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const upstream = `${SERVER_CONFIG.baseUrl}/v1/responses`;
   let upstreamBody;
   try {
     upstreamBody = buildResponsesRequest(body, outboundMessages);
   } catch (error) {
     return Response.json({ error: (error as Error).message }, { status: 400 });
   }
+  const direct = directChat(body, upstreamBody);
+  const answer = direct && new DirectAnswer(direct.chat_template_kwargs.enable_thinking);
+  const target = direct ? "/workstation/v1/chat/completions" : "/v1/responses";
+  const upstream = SERVER_CONFIG.baseUrl + target;
   const implicitThinkingModels = (process.env.WORKSTATION_IMPLICIT_THINKING_MODELS ?? "")
     .split(",").map(id => id.trim());
   const thinkingFilter = new ImplicitThinkingFilter(
@@ -110,12 +114,13 @@ export async function POST(req: NextRequest) {
         "Content-Type": "application/json",
         Authorization: `Bearer ${getServerApiKey()}`,
       },
-      body: JSON.stringify(upstreamBody),
+      body: JSON.stringify(direct ?? upstreamBody),
+      redirect: "manual",
       signal: AbortSignal.any([req.signal, upstreamAbort.signal]),
     });
     recordUpstreamRequest(
       "/api/chat",
-      "/v1/responses",
+      direct ? "/v1/chat/completions" : target,
       response.status,
       (performance.now() - upstreamStart) / 1000
     );
@@ -158,12 +163,16 @@ export async function POST(req: NextRequest) {
     }
 
     const contentType = response.headers.get("content-type") || "";
+    if (answer && !contentType.includes(stream ? "text/event-stream" : "application/json")) {
+      upstreamAbort.abort();
+      throw Error("Invalid chat response type");
+    }
     if (!stream && contentType.includes("application/json")) {
       const payload = await response.json();
-      const generatedFields = extractResponsesText(payload);
+      const generatedFields = answer ? {content:answer.push(payload, false), reasoning:""} : extractResponsesText(payload);
       if (hasResponsesReasoning(payload)) thinkingFilter.acceptStructuredReasoning();
       generatedFields.content = thinkingFilter.push(generatedFields.content);
-      const terminal = responsesTerminal(payload)!;
+      const terminal = answer ? answer.end() : responsesTerminal(payload)!;
       const completion = classifyCompletion(generatedFields.content, terminal.finishReason, true);
       const generated = [generatedFields.reasoning, generatedFields.content]
         .filter(Boolean)
@@ -192,7 +201,7 @@ export async function POST(req: NextRequest) {
             finish_reason: terminal.finishReason,
           },
         ],
-        usage: chatUsage(payload?.usage),
+        usage: answer ? terminal.usage : chatUsage(payload?.usage),
         completion,
         ...(completion.status === "empty" || completion.status === "failed" || completion.status === "interrupted"
           ? { error: completion.message } : {}),
@@ -207,10 +216,11 @@ export async function POST(req: NextRequest) {
     // The body is transformed: never forward upstream length/encoding headers.
     const headers = new Headers({ "Content-Type": "text/event-stream; charset=utf-8" });
     headers.set("X-Trace-Id", trace);
-    headers.set("Cache-Control", "no-cache, no-store");
+    headers.set("Cache-Control", "no-cache, no-store, no-transform");
+    headers.set("Server-Timing", "upstream;dur=" + Math.round(performance.now() - upstreamStart));
     headers.set("Connection", "keep-alive");
 
-    const sse = new ChatSseDecoder();
+    const sse = new ChatSseDecoder(Boolean(answer));
     let generatedText = "";
     let generatedReasoning = "";
     const identity = new ReportedModel();
@@ -247,16 +257,21 @@ export async function POST(req: NextRequest) {
         const send = (payload: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
         const processEvents = (text: string, eof = false) => {
           for (const event of sse.push(text, eof)) {
+            if (answer && event.kind === "done") {
+              terminal = answer.end();
+              continue;
+            }
             if (event.kind !== "payload") continue;
             identity.observe(event.payload);
-            const end = responsesTerminal(event.payload, true);
+            const end = answer ? null : responsesTerminal(event.payload, true);
             if (end) {
               if (terminal) throw new Error("duplicate upstream terminal event");
               terminal = end;
               continue;
             }
             if (hasResponsesReasoning(event.payload)) thinkingFilter.acceptStructuredReasoning();
-            const delta = extractResponsesStreamDelta(event.payload);
+            const delta = answer ? { content: answer.push(event.payload), reasoning: "" }
+              : extractResponsesStreamDelta(event.payload);
             if (!delta.content && !delta.reasoning) continue;
             if (terminal) throw new Error("text after upstream terminal event");
             if (delta.reasoning) thinkingFilter.acceptStructuredReasoning();
@@ -292,7 +307,7 @@ export async function POST(req: NextRequest) {
               const completion = classifyCompletion(generatedText, finishReason, terminal !== null);
               send({ id: trace, object: "chat.completion.chunk", model: identity.value || undefined,
                 choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
-                usage: chatUsage(terminal?.usage), completion });
+                usage: answer ? terminal?.usage : chatUsage(terminal?.usage), completion });
               controller.enqueue(encoder.encode("data: [DONE]\n\n"));
               finalize(completion.status === "completed" ? "completed" : "failed");
               controller.close();
@@ -304,6 +319,7 @@ export async function POST(req: NextRequest) {
             }
           }
         } catch {
+          upstreamAbort.abort();
           finalize("failed");
           if (!cancelled) {
             send({ id: trace, choices: [{ index: 0, delta: {}, finish_reason: "error" }],

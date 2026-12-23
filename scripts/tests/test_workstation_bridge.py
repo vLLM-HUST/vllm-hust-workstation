@@ -46,12 +46,13 @@ def seeds():
 class BridgeTest(unittest.IsolatedAsyncioTestCase):
     def test_server_generated_entry(self):
         rid="ab"*16
-        for route,label in (("/v1/chat/completions","web"),("/v1/responses","ws")):
+        for route,label in (("/v1/chat/completions","web"),("/v1/responses","ws"),
+                            ("/workstation/v1/chat/completions","ws")):
             self.assertEqual(discovery.entry_headers(route,rid),{"Idempotency-Key":label+"."+rid})
         self.assertEqual(discovery.entry_headers("/v1/models",rid),{})
         with self.assertRaises(ValueError):
             discovery.entry_headers("/v1/responses","client")
-        self.assertIn("**entry_headers(route, trace_id)", (BRIDGE_DIR/"gnd_router.patch").read_text())
+        self.assertIn("**entry_headers(entry, trace_id)", (BRIDGE_DIR/"gnd_router.patch").read_text())
 
     def test_origin_binding(self):
         for url in ("https://wrong.example.org", "http://models.example.org", "https://user@models.example.org"):

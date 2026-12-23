@@ -58,7 +58,17 @@
      if client is not None:
          await client.aclose()
      if snapshot_publisher is not None:
-@@ -1330,7 +1359,12 @@
+@@ -1208,7 +1237,8 @@
+     trace_id = secrets.token_hex(16)
+     started_mono = time.monotonic()
+     started_at = time.time()
+-    route = "/" + path
++    entry = "/" + path
++    route = "/v1/chat/completions" if entry == "/workstation/v1/chat/completions" else entry
+     allowed = (request.method == "GET" and route == "/v1/models") or (
+         request.method == "POST"
+         and route in {"/v1/responses", "/v1/chat/completions", "/v1/embeddings", "/v1/rerank"}
+@@ -1330,7 +1360,12 @@
              {
                  "object": "list",
                  "data": [
@@ -66,13 +76,13 @@
 +                    {"id": model, "object": "model", "owned_by": "vllm-hust",
 +                     "max_model_len": MODEL_ROUTES[model].max_context_tokens,
 +                     "max_output_tokens": MODEL_ROUTES[model].max_output_tokens,
-+                     "supports_thinking": model == "qwen4-35b-a3b",
++                     "supports_thinking": model in {"qwen4-35b-a3b", "DeepSeek-V4.1-Flash-1214-W8A8"},
 +                     "supports_vision": False,
 +                     "max_active_requests": MODEL_ROUTES[model].max_active_requests}
                      for model in LISTED_MODELS
                      if host_models is None or model in host_models
                  ],
-@@ -1468,6 +1502,9 @@
+@@ -1468,6 +1503,9 @@
              trace_id,
          )
  
@@ -82,7 +92,7 @@
      estimated_input_tokens = estimate_request_tokens(payload)
      if auto_route is not None:
          try:
-@@ -1497,6 +1534,12 @@
+@@ -1497,6 +1535,12 @@
              return error(400, str(exc), trace_id)
      else:
          assert physical_route is not None
@@ -95,7 +105,7 @@
          ranked_routes = [physical_route]
          routing_reason = "explicit"
  
-@@ -1531,9 +1574,8 @@
+@@ -1531,9 +1575,8 @@
                     and os.getenv("SAGE_LLM_REQUEST_TIMEOUT_SECONDS") == "-1" else {}),
                  headers={
                      "content-type": request.headers.get("content-type", "application/json"),
@@ -103,7 +113,7 @@
 -                        "X-Request-ID": trace_id}
 -                       if model_route.backend_url == "https://coder-9470.sage.org.ai/gennova-inference/workstation" else {}),
 +                    "X-Request-ID": trace_id,
-+                    **entry_headers(route, trace_id),
++                    **entry_headers(entry, trace_id),
                      "accept": request.headers.get("accept", "application/json"),
                  },
              )

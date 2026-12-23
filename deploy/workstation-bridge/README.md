@@ -47,7 +47,7 @@ exec python "$RELEASE/serve.py" "$RELEASE/router"
 
 ## 验收和回退
 
-将所有 backend_url 和 WORKSTATION_MODEL_ORIGIN 设为同一个 HTTPS 源站（不带路径）。WORKSTATION_MODEL_KEY_FILE 指向只读项目密钥，私有证书另设 WORKSTATION_MODEL_CA 指向信任的 PEM。每 15 秒从该源站的 `/v1/models` 重新读取就绪模型。空结果立即清空，探测失败最多沿用 45 秒前的快照。模型切换仅影响新请求。Qwen4 支持手动启用思考，其余模型只转发文本。上游缺失或返回矛盾的模型 ID 时，界面只标记用户选择，不能把模型自述当作路由证明。
+将所有 backend_url 和 WORKSTATION_MODEL_ORIGIN 设为同一个 HTTPS 源站（不带路径）。WORKSTATION_MODEL_KEY_FILE 指向只读项目密钥，私有证书另设 WORKSTATION_MODEL_CA 指向信任的 PEM。每 15 秒从该源站的 `/v1/models` 重新读取就绪模型。空结果立即清空，探测失败最多沿用 45 秒前的快照。模型切换仅影响新请求。Qwen4 和 9460 原生对话的 DeepSeek-V4.1-Flash-1214-W8A8 支持手动启用思考。上游缺失或返回矛盾的模型 ID 时，界面只标记用户选择，不能把模型自述当作路由证明。
 
 上下文取上游模型目录和项目策略声明的较小值。单次输出同样继承模型与项目的有效上限，显式请求可使用更小预算。部署前确认引擎或计量网关会按实际分词后的剩余上下文限制生成。网关对 UTF-8 字节数的估算只用于统计。生成请求不设读取时限，目录探测仍有超时。
 
@@ -61,6 +61,6 @@ exec python "$RELEASE/serve.py" "$RELEASE/router"
 
 ## 官网与 Workstation 来源验收
 
-仅在官网原生对话独占 Chat Completions、Workstation 普通对话独占 Responses 的专用路由使用此映射。统计的是入口，不证明访问者身份。两者沿用专用项目和服务端每次生成的随机 trace。上游 Idempotency-Key 分别使用 web. 和 ws. 前缀，禁止转发外部提供的标识，不重试推理。直连项目不能借用前缀归为网站。
+仅在配套的专用回环路由使用此映射。9460 的 Web 实例设置 WORKSTATION_DASHBOARD_SITE=9460。官网仍走 /v1/chat/completions，Workstation 的 DeepSeek-V4.1-Flash-1214-W8A8 普通文本请求走内部路径 /workstation/v1/chat/completions。两者均直调同一个 /v1/chat/completions，默认关闭思考。Workstation 带工具、图片或 Responses 专属字段的请求及其他模型保留 /v1/responses。内部路径仅由服务端选择，鉴权、准入与额度跟随规范化后的协议。不要把回环端口暴露给浏览器。统计的是入口，不证明访问者身份。两者沿用专用项目和服务端每次生成的随机 trace。上游 Idempotency-Key 分别使用 web. 和 ws. 前缀，禁止转发外部提供的标识，不重试推理。直连项目不能借用前缀归为网站。
 
-升级先按配套发布流程在独立路由和备用 Web 槽位核对摘要、监听归属和原配置。用两条真实对话验证同一账本各新增一条对应记录，再用直连带同名标记的请求验证隔离。核对 Dashboard 的来源合计、空窗最后受理时间与统一推理网关 4xx。未识别的旧共享请求保留未确认。若来源缺失、重复、协议映射改变或延迟异常，恢复先前配套槽位，不改账本。
+升级先按配套发布流程在独立路由和备用 Web 槽位核对摘要、监听归属和原配置。用两条真实对话验证两次 Chat 在同一账本各新增一条对应入口记录，核对首段正文、思考开关、用量与结束标志，再用直连带同名标记的请求验证隔离。核对 Dashboard 的来源合计、空窗最后受理时间与统一推理网关 4xx。未识别的旧共享请求保留未确认。若来源缺失、重复、协议映射改变或延迟异常，恢复先前配套槽位，不改账本。
