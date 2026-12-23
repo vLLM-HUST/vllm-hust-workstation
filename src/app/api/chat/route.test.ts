@@ -474,7 +474,10 @@ describe("9460 text chat",()=>{
   const frame=(delta:object,finish_reason:string|null=null)=>"data: "+JSON.stringify({model,choices:[{delta,finish_reason}]})+"\n\n";
   const usage={prompt_tokens:12,completion_tokens:3,total_tokens:15};
   const tail=frame({content:"b"},"stop")+"data: "+JSON.stringify({model,choices:[],usage})+"\n\ndata: [DONE]\n\n";
-  beforeEach(()=>{vi.stubEnv("WORKSTATION_DASHBOARD_SITE","9460");});
+  beforeEach(()=>{
+    vi.stubEnv("WORKSTATION_DASHBOARD_SITE","9460");
+    vi.stubEnv("WORKSTATION_BRIDGE_TEXT_DEFAULT","1");
+  });
   function upstream(s:string){
     const f=vi.fn<(url:string,opts:RequestInit)=>Promise<Response>>(async ()=>new Response(s,{headers:{"Content-Type":"text/event-stream"}}));
     vi.stubGlobal("fetch",f);
@@ -492,6 +495,7 @@ describe("9460 text chat",()=>{
       chat_template_kwargs:{enable_thinking:thinking}});
     expect(res.headers.get("Server-Timing")).toMatch(/^upstream;dur=\d+$/);
     expect(text).not.toContain("hidden");
+    expect(text.includes(": thinking\n\n")).toBe(thinking);
     for(const value of ['"content":"a"','"content":"b"','"status":"completed"',JSON.stringify(usage)]) expect(text).toContain(value);
   });
   it.each([frame({content:"cut"}),frame({content:"a"},"stop"),frame({reasoning:"private"})+tail,
@@ -501,6 +505,11 @@ describe("9460 text chat",()=>{
     expect(text).not.toContain("private");
     expect(text).not.toContain('"status":"completed"');
     expect(text).toMatch(/interrupted|upstream_stream_error/);
+  });
+  it("rejects a silent downgrade to text-only Responses before dispatch",async ()=>{
+    const f=upstream(RESPONSES_SSE);
+    expect((await POST(request(true,{model,tools:[],enable_thinking:true}))).status).toBe(400);
+    expect(f).not.toHaveBeenCalled();
   });
   it("keeps Responses-specific features on Responses",async ()=>{
     const f=upstream(RESPONSES_SSE);

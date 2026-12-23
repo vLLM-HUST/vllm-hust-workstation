@@ -1,5 +1,5 @@
 "use client";
-import { inferenceUrl } from "@/lib/inferenceUrl";
+import { inferenceUrl, isPublicWorkstation } from "@/lib/inferenceUrl";
 import { usePathname } from "next/navigation";
 import HardwareDetails from "./HardwareDetails";
 
@@ -207,6 +207,8 @@ export default function WorkstationClient({ config, children }: { config: AppCon
 
   useEffect(() => {
     try {
+      // The shared site always starts in direct mode, including returning users.
+      if (isPublicWorkstation()) return;
       const stored = window.localStorage.getItem("vllm_hust_thinking");
       if (stored !== null) {
         setThinkingEnabled(stored !== "0");
@@ -324,7 +326,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
     setThinkingEnabled((prev) => {
       const next = !prev;
       try {
-        window.localStorage.setItem("vllm_hust_thinking", next ? "1" : "0");
+        if (!isPublicWorkstation()) window.localStorage.setItem("vllm_hust_thinking", next ? "1" : "0");
       } catch {
         // ignore localStorage errors
       }

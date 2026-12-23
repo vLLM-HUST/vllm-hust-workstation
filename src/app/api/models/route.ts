@@ -2,6 +2,7 @@ import { recordApiRequest, recordUpstreamRequest } from "@/lib/metrics";
 import { fetchUpstreamEngineProbe, fetchUpstreamModels } from "@/lib/upstream";
 import { isUnifiedRouterMode } from "@/lib/config";
 
+import { usesNativeChat } from "@/lib/directChat";
 import { profilesFor } from "@/lib/chatProfile";
 
 export const runtime = "nodejs";
@@ -41,6 +42,10 @@ export async function GET() {
 
   const usableIds = engineProbe.state === "healthy" ? engineProbe.modelIds : modelsProbe.ids;
   const availableIds = usableIds;
+  const profiles = { ...modelsProbe.profiles };
+  for (const id of availableIds) {
+    if (usesNativeChat(id)) profiles[id] = { ...profiles[id], thinking: true };
+  }
   const liveModelSwitchSupported = usableIds.length > 1;
 
   recordApiRequest("/api/models", "GET", 200, (performance.now() - start) / 1000);
@@ -49,7 +54,7 @@ export async function GET() {
       object: "list",
       data: availableIds.map((id) => ({ id, object: "model" })),
       upstreamAvailable: modelsProbe.reachable,
-      profiles: profilesFor(availableIds, modelsProbe.profiles, process.env.WORKSTATION_CHAT_PROFILES),
+      profiles: profilesFor(availableIds, profiles, process.env.WORKSTATION_CHAT_PROFILES),
       liveModelSwitchSupported,
       engineReady:
         engineProbe.state === "healthy"

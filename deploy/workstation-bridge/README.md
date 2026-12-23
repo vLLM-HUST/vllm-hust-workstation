@@ -47,7 +47,7 @@ exec python "$RELEASE/serve.py" "$RELEASE/router"
 
 ## 验收和回退
 
-将所有 backend_url 和 WORKSTATION_MODEL_ORIGIN 设为同一个 HTTPS 源站（不带路径）。WORKSTATION_MODEL_KEY_FILE 指向只读项目密钥，私有证书另设 WORKSTATION_MODEL_CA 指向信任的 PEM。每 15 秒从该源站的 `/v1/models` 重新读取就绪模型。空结果立即清空，探测失败最多沿用 45 秒前的快照。模型切换仅影响新请求。Workstation 网页保留既有模型能力，仅 Qwen4 显示思考开关。9460 官网的原生 Chat 仍可单独启用思考。上游缺失或返回矛盾的模型 ID 时，界面只标记用户选择，不能把模型自述当作路由证明。
+将所有 backend_url 和 WORKSTATION_MODEL_ORIGIN 设为同一个 HTTPS 源站（不带路径）。WORKSTATION_MODEL_KEY_FILE 指向只读项目密钥，私有证书另设 WORKSTATION_MODEL_CA 指向信任的 PEM。每 15 秒从该源站的 `/v1/models` 重新读取就绪模型。空结果立即清空，探测失败最多沿用 45 秒前的快照。模型切换仅影响新请求。旧 Responses 路由的 supports_thinking 仅标记 Qwen4。9460 的 DeepSeek-V4.1-Flash-1214-W8A8 使用已验证的原生 Chat，Workstation 的 /api/models 应独立报告可选思考能力，保留显式站点限制。官网与 Workstation 均默认关闭，用户可以手动切换。启用后的真实请求必须走已核验的推理协议，不能静默回退到纯文本。上游缺失或返回矛盾的模型 ID 时，界面只标记用户选择，不能把模型自述当作路由证明。
 
 上下文取上游模型目录和项目策略声明的较小值。单次输出同样继承模型与项目的有效上限，显式请求可使用更小预算。部署前确认引擎或计量网关会按实际分词后的剩余上下文限制生成。网关对 UTF-8 字节数的估算只用于统计。生成请求不设读取时限，目录探测仍有超时。
 
