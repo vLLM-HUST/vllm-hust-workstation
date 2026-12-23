@@ -155,7 +155,7 @@ function MessageBubble({ msg, accentColor, streaming, thinkingEnabled, onAuditMe
               <button className="desk-btn" disabled={busy||!revision.trim()||!picker?.current}>在新对话中发送</button>
             </div>
           </form> : isUser ? <div className="whitespace-pre-wrap break-words">{msg.content}</div>
-          : msg.content && <AnswerMarkdown content={msg.content} streaming={streaming} />}
+          : msg.content && <AnswerMarkdown messageId={msg.id} content={msg.content} streaming={streaming} />}
         {!isUser && msg.searchNotice && <p role="status" className="text-sm text-amber-600 dark:text-amber-300">{msg.searchNotice}</p>}
         {!isUser && msg.completionNotice && (
           <p role="status" className="mt-2 text-amber-300" data-completion-status={msg.completionStatus}>

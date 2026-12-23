@@ -1,3 +1,4 @@
+import { chatWindow } from "@/lib/chatWindow";
 import { SERVER_CONFIG } from "@/lib/config";
 import { getServerApiKey } from "@/lib/runtimeSecret";
 import { getWebSearchContext } from "@/lib/server/webSearch";
@@ -108,6 +109,7 @@ export async function POST(req: NextRequest) {
   );
   const upstreamAbort = new AbortController();
 
+  let display: ReturnType<typeof chatWindow.start> | undefined;
   const requestStart = performance.now();
   beginChatRequest();
 
@@ -167,6 +169,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if(usesNativeChat(upstreamBody.model)) display=chatWindow.start("workstation",
+      (direct ?? upstreamBody).chat_template_kwargs.enable_thinking === true);
     const contentType = response.headers.get("content-type") || "";
     if (answer && !contentType.includes(stream ? "text/event-stream" : "application/json")) {
       upstreamAbort.abort();
@@ -179,6 +183,7 @@ export async function POST(req: NextRequest) {
       generatedFields.content = thinkingFilter.push(generatedFields.content);
       const terminal = answer ? answer.end() : responsesTerminal(payload)!;
       const completion = classifyCompletion(generatedFields.content, terminal.finishReason, true);
+      display?.finish(completion.status==="completed",answer ? terminal.usage : chatUsage(payload?.usage));
       const generated = [generatedFields.reasoning, generatedFields.content]
         .filter(Boolean)
         .join("\n");
@@ -220,6 +225,7 @@ export async function POST(req: NextRequest) {
     const decoder = new TextDecoder();
     // The body is transformed: never forward upstream length/encoding headers.
     const headers = new Headers({ "Content-Type": "text/event-stream; charset=utf-8" });
+    if(display) headers.set("X-Display-Receipt",display.id);
     headers.set("X-Trace-Id", trace);
     headers.set("Cache-Control", "no-cache, no-store, no-transform");
     headers.set("Server-Timing", "upstream;dur=" + Math.round(performance.now() - upstreamStart));
@@ -239,6 +245,7 @@ export async function POST(req: NextRequest) {
         return;
       }
       finalized = true;
+      display?.finish(status==="completed",answer ? terminal?.usage : chatUsage(terminal?.usage));
       const durationSeconds = (performance.now() - requestStart) / 1000;
       const approxTokens = estimateTokenCount(
         [generatedReasoning, generatedText].filter(Boolean).join("\n")
@@ -261,6 +268,7 @@ export async function POST(req: NextRequest) {
       async start(controller) {
         const send = (payload: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
         const processEvents = (text: string, eof = false) => {
+          const received=performance.now()-upstreamStart;
           for (const event of sse.push(text, eof)) {
             if (answer && event.kind === "done") {
               terminal = answer.end();
@@ -278,6 +286,7 @@ export async function POST(req: NextRequest) {
             const started = answer && answer.reasoningStarted;
             const delta = answer ? { content: answer.push(event.payload), reasoning: "" }
               : extractResponsesStreamDelta(event.payload);
+            if(delta.content || delta.reasoning || (answer && answer.reasoningStarted)) display?.token(received);
             // A single SSE comment confirms a real reasoning frame without
             // sending the private text or counting it as visible output.
             if (answer && !started && answer.reasoningStarted) {
@@ -295,6 +304,7 @@ export async function POST(req: NextRequest) {
               }
               continue;
             }
+            if(delta.content.trim()) display?.body();
             generatedText += delta.content;
             generatedReasoning += delta.reasoning;
             send({ id: trace, object: "chat.completion.chunk",
@@ -362,6 +372,7 @@ export async function POST(req: NextRequest) {
       approxTokens: 0,
       status: "failed",
     });
+    display?.finish(false);
     recordApiRequest("/api/chat", "POST", 500, totalDurationSeconds);
     return new Response(
       JSON.stringify({

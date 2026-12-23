@@ -4,7 +4,7 @@ export function isPublicWorkstation(origin = typeof window === "undefined" ? "" 
   return origin === "https://ws.sage.org.ai";
 }
 
-export function inferenceUrl(path: "/api/chat" | "/v1/completions" | "/api/advisory",
+export function inferenceUrl(path: "/api/first-visible" | "/api/chat" | "/v1/completions" | "/api/advisory",
   origin = typeof window === "undefined" ? "" : window.location.origin) {
   return isPublicWorkstation(origin)
     ? "https://api.gennova.sage.org.ai:32010/workstation" + path
