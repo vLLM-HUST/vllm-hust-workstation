@@ -1,6 +1,6 @@
 ---
 name: workstation-inference
-description: Validate Workstation browser inference routes when releasing chat, summary, research or advisory changes.
+description: Validate Workstation browser inference routes when releasing chat, summary, research or advisory changes, or checking cluster independence.
 ---
 
 Use deploy/auto/README.md and the normal approved release pipeline.
@@ -12,3 +12,5 @@ Test regular chat, summary, advisory, research authorization failure and success
 Use Chromium Headless Shell to inspect the remote peer and verify no POST uses the static site's proxy.
 Check the active Workstation model and Dashboard attribution before accepting the slot. Roll back the UI first on failure.
 Keep independent deployments same-origin and run the URL tests to prevent accidental transmission from previews.
+
+On 9460 use the cluster release operator. Confirm the approved main revision and its successful push CI, fetch the locked dependency on the cluster and build in isolation. Verify the receipt, serving identity, rollback slot, public readback and dry run before separate approval for promotion. Do not rely on a desktop archive, SSH agent, local proxy, local scheduler or a persistent laptop session. Keep the release operator independent of the candidate sources. Check the origin and destination of forwarding connections before attributing a live dependency to a workstation.
