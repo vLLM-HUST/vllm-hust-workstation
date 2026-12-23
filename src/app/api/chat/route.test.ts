@@ -468,3 +468,48 @@ it.each([true,false])("keeps explicit instructions, switched turns and tool resu
   await response.text();
   expect(JSON.parse(upstream.mock.calls[0][1].body).input).toEqual(messages);
 });
+
+describe("9460 text chat",()=>{
+  const model="DeepSeek-V4.1-Flash-1214-W8A8";
+  const frame=(delta:object,finish_reason:string|null=null)=>"data: "+JSON.stringify({model,choices:[{delta,finish_reason}]})+"\n\n";
+  const usage={prompt_tokens:12,completion_tokens:3,total_tokens:15};
+  const tail=frame({content:"b"},"stop")+"data: "+JSON.stringify({model,choices:[],usage})+"\n\ndata: [DONE]\n\n";
+  beforeEach(()=>{vi.stubEnv("WORKSTATION_DASHBOARD_SITE","9460");});
+  function upstream(s:string){
+    const f=vi.fn<(url:string,opts:RequestInit)=>Promise<Response>>(async ()=>new Response(s,{headers:{"Content-Type":"text/event-stream"}}));
+    vi.stubGlobal("fetch",f);
+    return f;
+  }
+  it.each([false,true])("direct with thinking %s, hidden reasoning and final token",async thinking=>{
+    const f=upstream((thinking?frame({reasoning_content:"hidden"}):"")+frame({content:"a"})+tail);
+    const res=await POST(request(true,{model,max_tokens:4096,enable_thinking:thinking,context_memo:"notes"}));
+    const text=await res.text();
+    expect(f).toHaveBeenCalledOnce();
+    const [url,opts]=f.mock.calls[0];
+    expect(url).toBe("http://upstream.invalid/workstation/v1/chat/completions");
+    expect(JSON.parse(String(opts.body))).toEqual({model,stream:true,max_tokens:4096,
+      messages:[{role:"user",content:expect.stringContaining("notes")}],stream_options:{include_usage:true},
+      chat_template_kwargs:{enable_thinking:thinking}});
+    expect(res.headers.get("Server-Timing")).toMatch(/^upstream;dur=\d+$/);
+    expect(text).not.toContain("hidden");
+    for(const value of ['"content":"a"','"content":"b"','"status":"completed"',JSON.stringify(usage)]) expect(text).toContain(value);
+  });
+  it.each([frame({content:"cut"}),frame({content:"a"},"stop"),frame({reasoning:"private"})+tail,
+    "data: {broken\n\n"+tail,tail.replace(model,"wrong"),frame({},"stop")+tail])("does not accept missing or inconsistent frames %#",async wire=>{
+    upstream(wire);
+    const text=await (await POST(request(true,{model}))).text();
+    expect(text).not.toContain("private");
+    expect(text).not.toContain('"status":"completed"');
+    expect(text).toMatch(/interrupted|upstream_stream_error/);
+  });
+  it("keeps Responses-specific features on Responses",async ()=>{
+    const f=upstream(RESPONSES_SSE);
+    await (await POST(request(true,{model,tools:[{type:"function"}]}))).text();
+    expect(f.mock.calls[0][0]).toBe("http://upstream.invalid/v1/responses");
+  });
+  it("adapts non-streaming text",async ()=>{
+    vi.stubGlobal("fetch",vi.fn(async()=>Response.json({model,choices:[{message:{content:"ok"},finish_reason:"stop"}],usage})));
+    const result=await POST(request(false,{model}));
+    expect(await result.json()).toMatchObject({model,choices:[{message:{content:"ok"}}],usage,completion:{status:"completed"}});
+  });
+});

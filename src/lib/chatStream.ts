@@ -27,6 +27,7 @@ export function classifyCompletion(content: string, finishReason: string | null,
 
 /** Incremental SSE frames, including CRLF, multiline data and an EOF tail. */
 export class ChatSseDecoder {
+  constructor(private readonly strict = false) {}
   private buffer = "";
   push(text: string, eof = false): ChatSseEvent[] {
     this.buffer += text;
@@ -36,7 +37,9 @@ export class ChatSseDecoder {
     return frames.map(frame => {
       const data = frame.split(/\r?\n/).filter(line => line.startsWith("data:"))
         .map(line => line.slice(5).trimStart()).join("\n");
-      return parseChatSseLine("data: " + data);
+      const event = parseChatSseLine("data: " + data);
+      if (this.strict && data.trim() && event.kind === "ignore") throw Error("Malformed SSE data");
+      return event;
     });
   }
 }

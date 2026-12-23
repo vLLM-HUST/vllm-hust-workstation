@@ -36,7 +36,7 @@ async function input(req: Request) {
     max_tokens: 2048, chat_template_kwargs: { enable_thinking: thinking } };
 }
 
-// The public site explicitly opts in. Keep Workstation's Responses protocol unchanged.
+// The website uses its own bounded entry on the shared Chat service.
 export async function POST(req: Request) {
   let body;
   try { body = await input(req); } catch { return new Response(null, { status: 400, headers }); }
@@ -63,6 +63,7 @@ export async function POST(req: Request) {
   }
   try {
     const response = await fetch(SERVER_CONFIG.baseUrl + target, options);
+    const headMs = Math.round(elapsed()*1000);
     recordUpstreamRequest(route, target, response.status, elapsed());
     if (response.status !== 200 || !response.body ||
         response.headers.get("content-type")?.split(";")[0].trim() !== "text/event-stream") {
@@ -137,7 +138,7 @@ export async function POST(req: Request) {
       },
       cancel() { finish(499); return reader.cancel().catch(()=>{}); },
     });
-    return new Response(stream, { headers:{ ...headers, "Content-Type":"text/event-stream; charset=utf-8" } });
+    return new Response(stream, { headers:{ ...headers, "Server-Timing":"upstream;dur="+headMs, "Content-Type":"text/event-stream; charset=utf-8" } });
   } catch {
     finish(502);
     return new Response(null, {status:502,headers});

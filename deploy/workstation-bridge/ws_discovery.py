@@ -120,8 +120,9 @@ class Discovery:
 
 
 def entry_headers(route, trace_id):
-    """Bind the two dedicated web routes to the router's own random request ID."""
-    label = {"/v1/chat/completions": "web", "/v1/responses": "ws"}.get(route)
+    """Bind the original loopback path, independently of the upstream protocol."""
+    label = {"/v1/chat/completions": "web", "/v1/responses": "ws",
+             "/workstation/v1/chat/completions": "ws"}.get(route)
     if label is None:
         return {}
     if not re.fullmatch(r"[0-9a-f]{32}", trace_id):
