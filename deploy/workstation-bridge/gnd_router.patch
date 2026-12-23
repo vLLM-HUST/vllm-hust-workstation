@@ -13,7 +13,7 @@
  
  
 +
-+from ws_discovery import Discovery, client_options
++from ws_discovery import Discovery, client_options, entry_headers
 +
 +
 +def publish_ready(routes):
@@ -95,7 +95,7 @@
          ranked_routes = [physical_route]
          routing_reason = "explicit"
  
-@@ -1531,9 +1574,7 @@
+@@ -1531,9 +1574,8 @@
                     and os.getenv("SAGE_LLM_REQUEST_TIMEOUT_SECONDS") == "-1" else {}),
                  headers={
                      "content-type": request.headers.get("content-type", "application/json"),
@@ -103,6 +103,7 @@
 -                        "X-Request-ID": trace_id}
 -                       if model_route.backend_url == "https://coder-9470.sage.org.ai/gennova-inference/workstation" else {}),
 +                    "X-Request-ID": trace_id,
++                    **entry_headers(route, trace_id),
                      "accept": request.headers.get("accept", "application/json"),
                  },
              )
