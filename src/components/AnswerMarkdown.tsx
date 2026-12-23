@@ -1,6 +1,7 @@
 "use client";
 
-import { memo, useDeferredValue } from "react";
+import { firstVisible } from "@/lib/firstVisible";
+import { memo, useDeferredValue, useRef, useLayoutEffect } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -54,7 +55,11 @@ const RenderMarkdown = memo(function RenderMarkdown({ content }: { content: stri
     }}>{normalizeMathDelimiters(content)}</Markdown>;
 });
 
-export default function AnswerMarkdown({ content, streaming = false }: { content: string; streaming?: boolean }) {
+export default function AnswerMarkdown({ messageId, content, streaming = false }: { messageId?:string; content: string; streaming?: boolean }) {
   const deferred = useDeferredValue(content);
-  return <div className="answer-markdown"><RenderMarkdown content={streaming ? deferred : content} /></div>;
+  const el=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    if(messageId && el.current) firstVisible(messageId,el.current);
+  },[messageId,content,deferred,streaming]);
+  return <div ref={el} className="answer-markdown"><RenderMarkdown content={streaming ? deferred : content} /></div>;
 }

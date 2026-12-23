@@ -1,4 +1,5 @@
 "use client";
+import { armDisplay } from "@/lib/firstVisible";
 import { inferenceUrl, isPublicWorkstation } from "@/lib/inferenceUrl";
 import { usePathname } from "next/navigation";
 import HardwareDetails from "./HardwareDetails";
@@ -418,6 +419,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
       try {
         await Promise.all(replies.map(async (answer,index)=>{
           const model=targets[index], assistantId=answer.id;
+          const displayStart = performance.now();
           const startTs = Date.now();
           let fullContent = "";
           const chatStream = new ChatStreamAccumulator();
@@ -453,6 +455,7 @@ export default function WorkstationClient({ config, children }: { config: AppCon
               signal: ctrl.signal,
             });
 
+            if (res.ok && res.body) armDisplay(assistantId,res.headers.get("x-display-receipt"),displayStart);
             if (!res.ok || !res.body) {
               let detail = `HTTP ${res.status}`;
               try {

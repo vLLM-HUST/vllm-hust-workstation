@@ -1,3 +1,4 @@
+import { chatWindow } from "@/lib/chatWindow";
 import { SERVER_CONFIG } from "@/lib/config";
 import { getServerApiKey } from "@/lib/runtimeSecret";
 import { extractChatTextFields } from "@/lib/chatStream";
@@ -50,12 +51,15 @@ export async function POST(req: Request) {
   const sample = beginNativeSample();
   const start = performance.now();
   const elapsed = () => (performance.now() - start) / 1000;
+  const display = process.env.WORKSTATION_DASHBOARD_SITE === "9460" ? chatWindow.start("website",thinking) : null;
+  let admitted=false;
   let finished = false;
   let ttft: number | undefined, last: number | undefined;
   function finish(status: number, usage?: {prompt_tokens:number;completion_tokens:number}) {
     if (finished) return;
     finished = true;
     const durationSeconds = elapsed();
+    if(admitted) display?.finish(status===200,usage);
     sample(status === 200, ttft, last, usage);
     finishChatRequest({ model, durationSeconds, approxTokens: usage?.completion_tokens ?? 0, status: status === 200 ? "completed" : "failed" });
     recordApiRequest(route, "POST", status, durationSeconds);
@@ -71,6 +75,7 @@ export async function POST(req: Request) {
       finish(status);
       return new Response(null, { status, headers });
     }
+    admitted=true;
     const reader = response.body.getReader();
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
@@ -111,11 +116,12 @@ export async function POST(req: Request) {
               if (content || reasoning) last = Math.round(received * 1000000) / 1000;
               if (ttft === undefined && last !== undefined) {
                 ttft = last;
+                display?.token(ttft);
                 recordFirstToken(thinking, received);
                 send({ timing:{ttft_ms:ttft,first:reasoning ? "reasoning" : "content",thinking} });
               }
               if (content) {
-                if (content.trim()) visible = true;
+                if (content.trim()) { visible = true; display?.body(); }
                 send({ choices:[{delta:{content},finish_reason:null}] });
               }
               if (choice.finish_reason != null) {
@@ -152,7 +158,7 @@ export async function POST(req: Request) {
       },
       cancel() { finish(499); return reader.cancel().catch(()=>{}); },
     });
-    return new Response(stream, { headers:{ ...headers, "Server-Timing":"upstream;dur="+headMs, "Content-Type":"text/event-stream; charset=utf-8" } });
+    return new Response(stream, { headers:{ ...headers, ...(display ? {"X-Display-Receipt":display.id}:{}), "Server-Timing":"upstream;dur="+headMs, "Content-Type":"text/event-stream; charset=utf-8" } });
   } catch {
     finish(502);
     return new Response(null, {status:502,headers});
